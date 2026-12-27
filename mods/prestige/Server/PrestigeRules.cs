@@ -126,7 +126,8 @@ public static class PrestigeRules
         bool earnedKitava, string ascendancy, PrestigeReward reward) =>
         Retire(settings, history, actualLevel, earnedKitava, ascendancy, reward, zh: false);
 
-    /// <summary>Retirement with an explicit reply language; the original signature is kept as an overload.</summary>
+    /// <summary>Retirement; <paramref name="zh"/> is not used, because a failed check throws a server-log diagnostic that
+    /// is always English. The parameter stays for precompiled callers.</summary>
     public static PrestigeHistory Retire(PrestigeSettings settings, PrestigeHistory history, int actualLevel,
         bool earnedKitava, string ascendancy, PrestigeReward reward, bool zh)
     {
