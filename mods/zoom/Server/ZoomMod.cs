@@ -44,6 +44,7 @@ public sealed class ZoomMod : IMod
     static ConditionalWeakTable<object, double[]> ProcessState()
     {
         const string name = "LocalExile.Mods.Zoom.States";
+        // Every load of the mod has its own statics, so only an object of the runtime guards this slot for all of them.
         lock (typeof(AppDomain))
         {
             if (AppDomain.CurrentDomain.GetData(name) is ConditionalWeakTable<object, double[]> kept) return kept;
@@ -99,9 +100,12 @@ public sealed class ZoomMod : IMod
         return own > 0 ? own : Math.Clamp(c.Level, Least, Most);
     }
 
+    bool CanPlace(Player player) =>
+        _mod.Lifetime.IsActive && player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
     async Task Follow(Player player)
     {
-        if (!_mod.Lifetime.IsActive || !player.Connection.PlayerSent || player.LeavingArea || player.Closed) return;
+        if (!CanPlace(player)) return;
         double[] state = StateOf(player);
         double wanted = Wanted(player, state, _choices);
         int point;
@@ -114,12 +118,12 @@ public sealed class ZoomMod : IMod
             state[0] = point + 1;
             state[1] = wanted;
         }
-        await Place(player, point, (float)wanted);
+        await Place(player, state, point, wanted);
     }
 
     /// <summary>Adds the zoom point number <paramref name="point"/> of this area. Each stands one cell further in from the
     /// corner than the one before, so the newest is the nearest to a player anywhere but in the corner itself, and wins.</summary>
-    async Task Place(Player player, int point, float level)
+    async Task Place(Player player, double[] state, int point, double level)
     {
         if (Game.Monsters.Find(Carrier) is not { } variety || variety.StateMachine is not { } states
             || !variety.ComponentsOrBase.Skip(MonsterObject.BaseComponents.Length).Where(c => c != "LimitedLifespan").SequenceEqual(CarrierExtras))
@@ -138,15 +142,19 @@ public sealed class ZoomMod : IMod
         string[] components = [.. variety.ComponentsOrBase.Where(c => c != "LimitedLifespan")];
         byte[] blob = new MonsterObject(x, y, 0, components, variety.AnimatedObject, StateMachine: states, TransitionState: 1, Team: 0).Blob();
 
-        var modPlayer = Program.PlayerOf(player);
-        if (point == 0 && !player.Area.MonsterTypes.Contains((variety.Row, carrierLevel)))
-            await modPlayer.Send(InstanceEntities.MonsterTypes([((ushort)variety.Row, carrierLevel)]), $"zoom: 0x0020 monster type {variety.Id}@{carrierLevel}");
         uint id = player.TakeObjectId();
         uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, carrierLevel));
-        await modPlayer.Send([.. InstanceEntities.CreateObject(id, type, blob),
-            .. CallFunction(id, "camera_zoom", CameraSpeed, Everywhere, Everywhere, level),
+        bool sent = false;
+        // The type goes in the same send as the create, every time: a server reload drops a send that waits, and a create
+        // without its type crashes the client.
+        await Program.Send(player, [.. InstanceEntities.MonsterTypes([((ushort)variety.Row, carrierLevel)], preload: 0),
+            .. InstanceEntities.CreateObject(id, type, blob),
+            .. CallFunction(id, "camera_zoom", CameraSpeed, Everywhere, Everywhere, (float)level),
             .. InstanceProtocol.RemoveObject(id)],
-            $"zoom: point {point} at ({x}, {y}), level {Text(level)} (carrier 0x{id:x} created, camera_zoom called, removed)");
+            $"zoom: point {point} at ({x}, {y}), level {Text(level)} (carrier 0x{id:x} created, camera_zoom called, removed)",
+            still: () => sent = CanPlace(player));
+        // Unloaded or leaving while it waited: the next tick, of any load, makes one, unless a newer point is on its way.
+        if (!sent) lock (state) if (state[0] == point + 1) state[1] = -1;
     }
 
     void Refuse(string why)
@@ -194,28 +202,28 @@ public sealed class ZoomMod : IMod
             lock (state) if (state[1] != 1) state[1] = -1;
             return player.Commands!.Reply(zh
                 ? $"缩放 {Text(now)}。调整：/zoom <1 到 3>、/zoom out、/zoom in、/zoom off。"
-                : $"Zoom {Text(now)}. Change it: /zoom <1 to 3>, /zoom out, /zoom in, /zoom off.");
+                : $"Zoom {Text(now)}. Change it with /zoom <1 to 3>, /zoom out, /zoom in or /zoom off.");
         }
-        if (word == "default")
-        {
-            Save(player, state, null);
-            double target = Wanted(player, state, c);
-            return player.Commands!.Reply(zh ? $"缩放 {Text(target)}" : $"Zoom {Text(target)}");
-        }
+        if (word == "default") return Pick(player, state, c, null);
         if (level is not { } picked || !double.IsFinite(picked))
             return player.Commands!.Reply(zh
                 ? $"/zoom <1 到 3>、/zoom out、/zoom in、/zoom off 或 /zoom default。当前缩放：{Text(now)}"
-                : $"/zoom <1 to 3>, /zoom out, /zoom in, /zoom off or /zoom default. Now: zoom {Text(now)}");
-        picked = Math.Round(Math.Clamp(picked, Least, Most), 2);
-        Save(player, state, picked);
-        return player.Commands!.Reply(zh ? $"缩放 {Text(picked)}" : $"Zoom {Text(picked)}");
+                : $"/zoom <1 to 3>, /zoom out, /zoom in, /zoom off or /zoom default. The level is {Text(now)}.");
+        return Pick(player, state, c, Math.Round(Math.Clamp(picked, Least, Most), 2));
     }
 
-    /// <summary>The player's own level, for this connection and with the account; null goes back to the setting.</summary>
-    void Save(Player player, double[] state, double? level)
+    /// <summary>Saves the player's own level with the account, then uses it for this connection; null goes back to the
+    /// setting. When it cannot be saved the level stays as it was, and the reply says so.</summary>
+    Task Pick(Player player, double[] state, Choices c, double? level)
     {
-        lock (state) state[2] = level ?? -1;
-        try { Program.WorldOf(player).AccountData.Change(SavedKey, _ => level is { } l ? Text(l) : ""); }
+        bool saved = false;
+        try { saved = Program.WorldOf(player).AccountData.Change(SavedKey, _ => level is { } l ? Text(l) : ""); }
         catch (Exception e) when (e is InvalidOperationException or IOException) { _mod.Log($"the level was not saved: {e.Message}"); }
+        if (saved) lock (state) state[2] = level ?? -1;
+        string now = Text(Wanted(player, state, c));
+        bool zh = IsSimplifiedChinese(c.Language);
+        return player.Commands!.Reply(saved
+            ? (zh ? $"缩放 {now}" : $"Zoom {now}")
+            : (zh ? $"无法保存，缩放仍为 {now}。" : $"The level could not be saved. Zoom is still {now}."));
     }
 }
