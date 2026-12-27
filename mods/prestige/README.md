@@ -69,3 +69,5 @@ Credit: evrydayjunglist. The icon depicts a bronze ouroboros around the Book of 
 ## Language
 
 Server chat replies, preview/confirmation messages and runtime usage/error replies default to English. Set the `language` setting to `zh-Hans` for Simplified Chinese, or `en` for English; other tags are rejected by `ModSettings` and fall back to `en`. The `/commands` help line registered at load stays English. The Prestige Rank caption and other client-side labels follow the game client's detected language independently of this server setting.
+
+The caption's language is detected from the item tables LECE exposes. A Chinese patch that keeps its translations in a separate language folder can still show the English caption.
