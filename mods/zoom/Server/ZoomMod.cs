@@ -142,21 +142,19 @@ public sealed class ZoomMod : IMod
         string[] components = [.. variety.ComponentsOrBase.Where(c => c != "LimitedLifespan")];
         byte[] blob = new MonsterObject(x, y, 0, components, variety.AnimatedObject, StateMachine: states, TransitionState: 1, Team: 0).Blob();
 
-        var modPlayer = Program.PlayerOf(player);
-        if (point == 0 && !player.Area.MonsterTypes.Contains((variety.Row, carrierLevel)))
-            await modPlayer.Send(InstanceEntities.MonsterTypes([((ushort)variety.Row, carrierLevel)]), $"zoom: 0x0020 monster type {variety.Id}@{carrierLevel}");
-        if (!CanPlace(player))
-        {
-            // Unloaded or leaving since Follow: the client got no point, so the next tick, of any load, makes one.
-            lock (state) if (state[1] == level) state[1] = -1;
-            return;
-        }
         uint id = player.TakeObjectId();
         uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, carrierLevel));
-        await modPlayer.Send([.. InstanceEntities.CreateObject(id, type, blob),
+        bool sent = false;
+        // The type goes in the same send as the create, every time: a server reload drops a send that waits, and a create
+        // without its type crashes the client.
+        await Program.Send(player, [.. InstanceEntities.MonsterTypes([((ushort)variety.Row, carrierLevel)], preload: 0),
+            .. InstanceEntities.CreateObject(id, type, blob),
             .. CallFunction(id, "camera_zoom", CameraSpeed, Everywhere, Everywhere, (float)level),
             .. InstanceProtocol.RemoveObject(id)],
-            $"zoom: point {point} at ({x}, {y}), level {Text(level)} (carrier 0x{id:x} created, camera_zoom called, removed)");
+            $"zoom: point {point} at ({x}, {y}), level {Text(level)} (carrier 0x{id:x} created, camera_zoom called, removed)",
+            still: () => sent = CanPlace(player));
+        // Unloaded or leaving while it waited: the next tick, of any load, makes one, unless a newer point is on its way.
+        if (!sent) lock (state) if (state[0] == point + 1) state[1] = -1;
     }
 
     void Refuse(string why)
