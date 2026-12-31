@@ -284,7 +284,7 @@ static partial class SurvivorsRunRules
             var lines = new List<string>
             {
                 (zh ? "--- 幸存者曲线（14 -> 220 怪群，生命 x6，伤害 x3，DPS 威胁，每分钟一个首领）---" : "--- Survivors curve (14 -> 220 horde, x6 life, x3 damage, DPS threat, a boss a minute) ---:"),
-                (zh ? " 时间   怪群   怪物生命        怪物伤害        首领生命  首领经验  等阶伤害" : " time   horde  monster life  monster damage  boss life  boss xp  rank damage"),
+                (zh ? " 时间  怪群  怪物生命       怪物伤害       首领生命  首领经验  等阶伤害" : " time   horde  monster life  monster damage  boss life  boss xp  rank damage"),
             };
             for (int step = 0; step <= 7; step++)
             {
@@ -386,7 +386,7 @@ static partial class SurvivorsRunRules
             string wanted = string.Join(' ', args.Skip(1)).Trim();
             if (wanted.Length == 0 || UniquesFor(player).Create(wanted, AreaRng(player)) is not { } unique)
             {
-                await player.Commands!.Reply((zh ? "用法：/survivors unique <名称>，例如 /survivors unique The Searing Touch。" : $"Usage: /survivors unique <name>, e.g. /survivors unique The Searing Touch."));
+                await player.Commands!.Reply(zh ? "用法：/survivors unique <名称>，例如 /survivors unique The Searing Touch。" : "Usage: /survivors unique <name>, e.g. /survivors unique The Searing Touch.");
                 return;
             }
             bool equipped = await SurvivorsEquip(player, unique);
@@ -429,7 +429,7 @@ static partial class SurvivorsRunRules
                     ? $"基础：间隔 {bare.Interval:0.00}，脉冲 {bare.HeraldDamage}，半径 {bare.HeraldRadius:0.#}"
                     : $"基础：间隔 {bare.Interval:0.00}，半径 {bare.Profile?.Radius:0.#}，" +
                       $"速度 {bare.Profile?.Speed:0.#}，暴击率 {bare.Shot?.CriticalChance / 100.0:0.##}%，" +
-                      $"偷取 {bare.Shot?.Leech.Life.MinTotal:0.#}，命中 {bare.Shot?.Hit}")
+                      $"偷取 {bare.Shot?.Leech.Life.MinTotal:0.#}，击中 {bare.Shot?.Hit}")
                 : (bare.Herald
                     ? $"base: interval {bare.Interval:0.00}, pulse {bare.HeraldDamage}, radius {bare.HeraldRadius:0.#}"
                     : $"base: interval {bare.Interval:0.00}, radius {bare.Profile?.Radius:0.#}, " +
@@ -457,7 +457,7 @@ static partial class SurvivorsRunRules
                       $"速度 {bare.Profile?.Speed:0.#}->{with.Profile?.Speed:0.#}，" +
                       $"暴击率 {bare.Shot?.CriticalChance / 100.0:0.##}->{with.Shot?.CriticalChance / 100.0:0.##}%，" +
                       $"偷取 {bare.Shot?.Leech.Life.MinTotal:0.#}->{with.Shot?.Leech.Life.MinTotal:0.#}，" +
-                      $"命中 {bare.Shot?.Hit} -> {with.Shot?.Hit}"
+                      $"击中 {bare.Shot?.Hit} -> {with.Shot?.Hit}"
                     : $"{matrixSupports[support].Name}: " +
                       $"interval {bare.Interval:0.00}->{with.Interval:0.00}, " +
                       $"radius {bare.Profile?.Radius:0.#}->{with.Profile?.Radius:0.#}, " +
