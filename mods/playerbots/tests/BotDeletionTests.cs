@@ -96,6 +96,46 @@ public class BotDeletionTests
         Assert.Contains(world.Said, line => line.Contains("deleted 2"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_oldest_bot_stays_even_if_the_file_is_partial_or_out_of_order(bool partial)
+    {
+        using var world = new World();
+        var older = MakeBot("Yara");
+        var newer = MakeBot("Bram");
+        if (partial) List(world, newer);
+        else List(world, newer, older);
+        var director = world.Director(max: 1, extra: "delete");
+        world.Run(director, () =>
+        {
+            DeleteAll(director);
+            Assert.Equal(older.CharacterId, Assert.Single(director._bots).CharacterId);
+        });
+        Assert.Null(Store.GetAccount(newer.AccountId));
+    }
+
+    [Theory]
+    [InlineData("Gone", 1)]
+    [InlineData("Standard", 2)]
+    public void A_shared_account_takes_one_place_only_in_its_league(string league, int max)
+    {
+        using var world = new World();
+        var first = MakeBot("Alda", league: league);
+        var sibling = Store.GetCharacter(first.CharacterId)! with { Id = Guid.NewGuid(), Name = "Sibling" };
+        Store.AddCharacter(sibling);
+        var second = MakeBot("Bram");
+        if (league == "Standard") List(world, first, With(first, first.AccountId, sibling.Id, sibling.Name), second);
+        var before = Everything();
+        var director = world.Director(max: max, extra: "delete");
+        world.Run(director, () =>
+        {
+            DeleteAll(director);
+            Assert.Equal(second.CharacterId, Assert.Single(director._bots).CharacterId);
+            Assert.Equal(before, Everything());
+        });
+    }
+
     [Fact]
     public void Zero_deletes_every_bot_of_every_league_and_raising_it_brings_none_back()
     {

@@ -185,23 +185,52 @@ sealed partial class BotDirector
     internal readonly Dictionary<Guid, Task<bool>> _closing;
     const string ClosingBodies = "LocalExile.PlayerBots.Closing";
 
+    bool InLeague(string league) => string.Equals(league, _settings.League, StringComparison.OrdinalIgnoreCase);
+
     void Resume()
     {
         var saved = File.Exists(_statePath) ? JsonSerializer.Deserialize<List<SavedBot>>(File.ReadAllText(_statePath)) ?? [] : [];
-        foreach (var s in saved.DistinctBy(s => (s.AccountId, s.CharacterId)))
+        var entries = new Dictionary<Guid, SavedBot>();
+        foreach (var s in saved)
         {
             if (_accounts.GetCharacter(s.CharacterId) is not { } character) continue;
-            // Not the character the account was made with (NotOurs), so nobody's bot: it takes no place, and if the account is a
-            // bot's, its own character is recovered below. A bot whose character was moved away is refused like any other.
             if (character.AccountId != s.AccountId && character.CreatedUtc != _accounts.GetAccount(s.AccountId)?.CreatedUtc)
             {
-                _log.Write(s.Account, s.Name, "entry in bots.json dropped: its character is on another account");
-                _console($"bots: {s.Name} ({s.Account}): entry in bots.json dropped: its character is on another account");
+                Report(s.Account, s.Name, "entry in bots.json dropped: its character is on another account");
                 continue;
             }
-            bool elsewhere = !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase);
-            // A person's account is not announced as one to delete.
-            if (IsExtra(elsewhere) && Place(s.AccountId) != 0) { _extra.Add(s); continue; }
+            entries.TryAdd(s.AccountId, s);
+        }
+
+        // One place per account, oldest first. The state file can be incomplete or in a different order after a restore.
+        foreach (var account in _accounts.Accounts().Where(a => IsBot(a) || entries.ContainsKey(a.Id)).OrderBy(a => a.CreatedUtc))
+        {
+            entries.TryGetValue(account.Id, out var entry);
+            var characters = _accounts.CharactersOf(account.Id);
+            if (characters.Count > 1)
+            {
+                if (entry is not null) _held.Add(entry);
+                if (IsBot(account) && characters.Any(c => InLeague(c.League)))
+                {
+                    if (_bots.Count + _refused < _settings.MaxBots) _refused++;
+                    Report(account.Name, entry?.Name ?? "-", "the account has another character");
+                }
+                continue;
+            }
+            var character = characters.SingleOrDefault();
+            if (character is null && entry is not null) character = _accounts.GetCharacter(entry.CharacterId);
+            if (character is null)
+            {
+                if (IsBot(account) && DeletesExtra)
+                    _extra.Add(new(account.Id, Guid.Empty, account.Name, "-", default, 0, 0, 0));
+                continue;
+            }
+            bool elsewhere = !InLeague(character.League);
+            string town = string.IsNullOrWhiteSpace(character.LastTown) ? "1_1_town" : character.LastTown;
+            if (entry is null && elsewhere && !IsExtra(elsewhere)) continue;
+            var s = entry?.CharacterId == character.Id ? entry : new SavedBot(account.Id, character.Id, account.Name, character.Name, character.Class,
+                character.Level, QuestAt(town, character.Level), 0, Town: town, QuestWaits: true, Doing: "восстановлен из сохранения");
+            if (IsExtra(elsewhere) && IsBot(account)) { _extra.Add(s); continue; }
             if (_bots.Count + _refused >= _settings.MaxBots || elsewhere)
             {
                 _held.Add(s);
@@ -209,7 +238,7 @@ sealed partial class BotDirector
             }
             var bot = new Bot
             {
-                AccountId = s.AccountId, CharacterId = s.CharacterId, Account = _accounts.GetAccount(s.AccountId)?.Name ?? s.Account,
+                AccountId = s.AccountId, CharacterId = s.CharacterId, Account = account.Name,
                 Name = character.Name, Class = character.Class,
                 PeerId = unchecked((uint)Interlocked.Increment(ref _nextPeer)), Level = s.Level, Deaths = s.Deaths,
                 QuestIndex = s.QuestIndex < 0 ? QuestAt(character.LastTown, character.Level) : Math.Min(s.QuestIndex, _route.Count),
@@ -241,46 +270,6 @@ sealed partial class BotDirector
             if (bot.Doing.StartsWith("ждёт", StringComparison.Ordinal))
                 (bot.Phase, bot.QuestWaits, bot.Doing) = (BotPhase.Questing, true, "идёт дальше по квестам");
             _log.Write(bot.Account, bot.Name, $"сервер перезапущен: продолжает с того же места — {bot.Doing}");
-        }
-        var known = _bots.Select(b => b.AccountId).Concat(_held.Concat(_extra).Select(b => b.AccountId)).ToHashSet();
-        foreach (var account in _accounts.Accounts().Where(a => IsBot(a) && !known.Contains(a.Id)).OrderBy(a => a.CreatedUtc))
-        {
-            var characters = _accounts.CharactersOf(account.Id);
-            // What a stop in the middle of a deletion leaves.
-            if (characters.Count == 0 && DeletesExtra)
-            {
-                _extra.Add(new(account.Id, Guid.Empty, account.Name, "-", default, 0, 0, 0));
-                continue;
-            }
-            if (characters is not [var c])
-            {
-                _log.Write(account.Name, "-", "left alone: this bot account does not hold just one character");
-                _console($"bots: {account.Name} left alone: this bot account does not hold just one character");
-                if (characters.Count > 1 && _bots.Count + _refused < _settings.MaxBots) _refused++;
-                continue;
-            }
-            bool elsewhere = !string.Equals(c.League, _settings.League, StringComparison.OrdinalIgnoreCase), extra = IsExtra(elsewhere);
-            if (elsewhere && !extra) continue;
-            string town = string.IsNullOrWhiteSpace(c.LastTown) ? "1_1_town" : c.LastTown;
-            var recovered = new Bot
-            {
-                AccountId = account.Id, CharacterId = c.Id, Account = account.Name, Name = c.Name, Class = c.Class,
-                PeerId = unchecked((uint)Interlocked.Increment(ref _nextPeer)),
-                Level = c.Level, GearLevel = c.Level, Town = town, QuestIndex = QuestAt(town, c.Level),
-                Phase = BotPhase.Questing, QuestWaits = true, Doing = "восстановлен из сохранения", BuildUnchecked = true,
-            };
-            if (extra) { _extra.Add(Saved(recovered, DateTime.UtcNow)); continue; }
-            if (_closing.TryGetValue(c.Id, out var body)) recovered.Closing = body;
-            bool full = _bots.Count + _refused >= _settings.MaxBots;
-            string? why = full ? null : NotOurs(recovered);
-            if (why is not null || full)
-            {
-                _held.Add(Saved(recovered, DateTime.UtcNow));
-                if (why is not null) { _refused++; Report(recovered, why); }
-                continue;
-            }
-            _bots.Add(recovered);
-            _log.Write(recovered.Account, recovered.Name, $"восстановлен из БД (ур. {recovered.Level}, {recovered.Town})");
         }
         // A restart may bring back more bots in a town than its configured cap takes: the extra ones go on with their quests.
         foreach (var town in _bots.Where(b => b.Leader is null && b.Phase != BotPhase.Questing).GroupBy(b => b.Town).ToList())
@@ -317,7 +306,7 @@ sealed partial class BotDirector
         // Spawn makes an account and its one character in the same instant. Any other character got there some other way.
         if (character.CreatedUtc != account.CreatedUtc) return "the character is not the one the account was made with";
         if (!string.Equals(character.Name, bot.Name, StringComparison.Ordinal)) return "the character was renamed";
-        if (!deleting && !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase)) return "the character is in another league";
+        if (!deleting && !InLeague(character.League)) return "the character is in another league";
         if (!deleting && character.HardcoreDeath is not null) return "the character died in Hardcore";
         // Every version made the two names this way. Whoever gave one another name has plans for it.
         if (deleting && account.Name != character.Name + "_bot") return "it was renamed";
