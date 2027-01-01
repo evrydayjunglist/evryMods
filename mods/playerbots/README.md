@@ -16,7 +16,10 @@ comes. After installing it, tick **Player bots** in a league's list in Waypoint'
 { "Standard": { "add": ["playerbots"] } }
 ```
 
-Then restart the servers: they read which leagues list a mod when they start.
+Set **League** in the mod settings to that same league (`Standard` by default), then restart the servers.
+The mod runs one population. If the selected league is missing or does not list the mod, the Gateway logs a
+warning and pauses the bots until you correct the settings and restart. Switching leagues keeps the
+previous league's bots in the save, ready to resume when you switch back.
 
 A league that listed the old module (`Custom/PlayerBots` or `PlayerBots`) lists this mod: the id is the same in any case.
 At the first start its settings move from `data/modules/PlayerBots.json` to `data/mods/playerbots.json`, and the bots'
@@ -27,6 +30,10 @@ where they were.
 
 - `/botinvite <bot name>`: invite a bot you can see into your party (the party panel's invite box works too).
 - `/botleave`: the bots following you leave and go back to their quests.
+
+The party leader's level scaling option applies to bots too. With scaling on, a lower-level member in the
+same campaign area can reduce your damage and change XP rewards. Turn off level scaling in the party
+options to keep everyone at their own level. Scaling never changes a bot's saved level.
 
 ## Settings
 
@@ -104,8 +111,8 @@ advanced tactical or ascendancy builds remain open.
 
 ## LocalExile versions
 
-Player Bots 1.4.4 uses the party and item allocation APIs introduced in LocalExile v0.7.3-beta.
-See [mod.json](mod.json) for the supported releases. For v0.7.0-beta through v0.7.2-beta, use
+Player Bots 1.4.4 requires the party level scaling option introduced in LocalExile v0.8.0-beta.
+See [mod.json](mod.json) for the supported releases. For v0.7.0-beta through v0.7.3-beta, use
 [Player Bots 1.4.3](https://github.com/evrydayjunglist/evryMods/releases/tag/playerbots-v1.4.3).
 On v0.6.1-beta, use Player Bots 1.3.0.
 While a LocalExile still has the Custom module, that module runs and this mod waits

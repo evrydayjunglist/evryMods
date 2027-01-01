@@ -158,7 +158,7 @@ sealed partial class BotDirector
         string? TargetKind = null, string? Doing = null, double SecondsLeft = 0, int ActivitiesLeft = 0,
         bool Quick = false, List<string>? Gear = null, int GearLevel = 0, string? LeaderName = null, uint Party = 0);
 
-    // Keep over-limit characters in the same save, ready if the operator raises the cap later.
+    // Keep inactive characters in the save across population and league changes.
     readonly List<SavedBot> _held = [];
 
     void Resume()
@@ -166,8 +166,8 @@ sealed partial class BotDirector
         var saved = File.Exists(_statePath) ? JsonSerializer.Deserialize<List<SavedBot>>(File.ReadAllText(_statePath)) ?? [] : [];
         foreach (var s in saved)
         {
-            if (_accounts.GetCharacter(s.CharacterId) is null) continue;
-            if (_bots.Count >= _settings.MaxBots)
+            if (_accounts.GetCharacter(s.CharacterId) is not { } character) continue;
+            if (_bots.Count >= _settings.MaxBots || !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase))
             {
                 _held.Add(s);
                 continue;
@@ -238,7 +238,9 @@ sealed partial class BotDirector
             }
             else
             {
-                foreach (var c in _accounts.CharactersOf(account.Id)) _accounts.DeleteCharacter(c.Id);
+                var characters = _accounts.CharactersOf(account.Id);
+                if (characters.Any(c => !string.Equals(c.League, _settings.League, StringComparison.OrdinalIgnoreCase))) continue;
+                foreach (var c in characters) _accounts.DeleteCharacter(c.Id);
                 DeleteAccount(account.Id);
                 _log.Write(account.Name, "-", "аккаунт бота без состояния удалён");
             }
@@ -893,7 +895,7 @@ sealed partial class BotDirector
         }
         var current = bot.Body;
         if (current is null) return;
-        current.PartyAllocationMode = leader.PartyAllocationMode;
+        SyncPartyOptions(current, leader);
         await Program.SetPartySize(current, PartyRoster.Size(bot.Party));
         await BotPlay.StepControlledPlayer(current, leader);
         if (bot.Phase != BotPhase.Following || !ReferenceEquals(bot.Body, current)) return;

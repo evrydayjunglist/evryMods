@@ -70,7 +70,13 @@ sealed partial class BotDirector
     {
         body.PartyId = party;
         body.PartySize = PartyRoster.Size(party);
+        SyncPartyOptions(body, leader);
+    }
+
+    internal static void SyncPartyOptions(Player body, Player leader)
+    {
         body.PartyAllocationMode = leader.PartyAllocationMode;
+        body.PartyLevelDownscaling = leader.PartyLevelDownscaling;
     }
 
     // Out of the party: keep the live body walking to the nearest way out of the area it is in, then resume quests.
@@ -80,6 +86,7 @@ sealed partial class BotDirector
         {
             current.PartyId = 0;
             current.PartySize = 1;
+            current.PartyLevelDownscaling = false;
             BotPlay.ClearControlledIntent(current);
         }
         bot.Phase = BotPhase.Departing;

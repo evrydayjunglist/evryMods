@@ -1,4 +1,5 @@
 using GameServer.Modules.PlayerBots;
+using GameServer.Modules.Social;
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
@@ -60,10 +61,12 @@ public sealed class PartyFollowerTests
         using var runtime = new Runtime();
         using var wire = new Wire();
         var area = new InstanceState();
-        var leader = runtime.PlayerOf(area, wire, "Leader");
+        var leader = runtime.PlayerOf(area, wire, "Leader", areaId: "1_1_2");
         leader.Connection.Driven = null;
         leader.Character.Account = "Leader";
-        var body = runtime.PlayerOf(area, wire, "Visitor");
+        var body = runtime.PlayerOf(area, wire, "Visitor", areaId: "1_1_2");
+        leader.Pools = leader.Pools with { Level = 21 };
+        body.Pools = body.Pools with { Level = 11 };
         foreach (var p in new[] { leader, body })
         {
             p.Character.League = "Standard";
@@ -80,6 +83,14 @@ public sealed class PartyFollowerTests
             Assert.Equal(BotInvite.Joined, await director.Invite(leader, "Visitor"));
             Assert.NotEqual(0u, leader.PartyId);
             Assert.Equal(leader.PartyId, body.PartyId);
+            Assert.Equal(11, Game.EffectivePartyLevel(leader));
+            await PartyRoster.SetPartyOptions(leader, true, 0, 1);
+            Assert.Equal(21, Game.EffectivePartyLevel(leader));
+            body.Pools = body.Pools with { Level = 31 };
+            await PartyRoster.SetPartyOptions(leader, true, 0, 0);
+            BotDirector.SyncPartyOptions(body, leader);
+            Assert.Equal(21, Game.EffectivePartyLevel(body));
+            Assert.Equal(31, body.Pools.Level);
             foreach (var p in new[] { leader, body })
             {
                 Assert.Equal(new Game.PartyFactors(1.23, 2, 1.5), Game.PartyFactorsOf(p, (100, 100)));
@@ -246,9 +257,9 @@ public sealed class PartyFollowerTests
             Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
         }
         // peer: a fixed id for a rule that is seeded by it; otherwise the next id of the process.
-        public Player PlayerOf(InstanceState instance, Wire wire, string? character = null, uint? peer = null)
+        public Player PlayerOf(InstanceState instance, Wire wire, string? character = null, uint? peer = null, string areaId = "follower")
         {
-            AreaLayout layout = new(1, "follower", 300, 300, 100, 100, null, []);
+            AreaLayout layout = new(1, areaId, 300, 300, 100, 100, null, []);
             var player = peer is { } id
                 ? new Player(layout, 1, 1) { Instance = instance, Character = { Name = character }, Id = id }
                 : new Player(layout, 1, 1) { Instance = instance, Character = { Name = character } };

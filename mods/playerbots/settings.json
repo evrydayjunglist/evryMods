@@ -43,7 +43,7 @@
     "league": {
       "type": "text", "default": "Standard", "minLength": 1,
       "label": "League",
-      "description": "The league of the bots' characters.",
+      "description": "Enable Player bots in this same league in Waypoint. If the league is missing or the mod is off there, the bots pause until you correct it and restart.",
       "applies": "restart"
     },
     "questMinutes": {

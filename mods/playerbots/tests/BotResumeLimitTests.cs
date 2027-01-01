@@ -47,7 +47,7 @@ public class BotResumeLimitTests
     }
 
     [Fact]
-    public void Restarting_at_a_zero_limit_preserves_the_character_for_a_later_restart()
+    public void Restarting_at_a_zero_limit_or_in_another_league_preserves_the_character()
     {
         string dir = Directory.CreateTempSubdirectory("bot-resume-").FullName;
         string db = Path.Combine(dir, "test.db"), state = Path.Combine(dir, "bots.json");
@@ -60,11 +60,11 @@ public class BotResumeLimitTests
             var actor = new AccountService(store).CreateCharacter(account.Id, "AuditBot", CharacterClass.Ranger).Value!;
             File.WriteAllText(state, JsonSerializer.Serialize(new[] { new { AccountId = account.Id, CharacterId = actor.Id,
                 Account = account.Name, actor.Name, actor.Class, Level = 1, QuestIndex = 0, Deaths = 0 } }));
-            foreach (int limit in new[] { 0, 0, 1 })
+            foreach (var (limit, league, active) in new[] { (0, "Standard", 0), (1, "Other", 0), (1, "Standard", 1) })
             {
-                var director = new BotDirector(new(MaxBots: limit), [], new BotLog(dir), _ => { }, state);
+                var director = new BotDirector(new(MaxBots: limit, League: league), [], new BotLog(dir), _ => { }, state);
                 director.Start();
-                try { Assert.Equal(limit, director._bots.Count); }
+                try { Assert.Equal(active, director._bots.Count); }
                 finally { director.Stop(); }
                 Assert.NotNull(store.GetCharacter(actor.Id));
                 using var saved = JsonDocument.Parse(File.ReadAllText(state));
