@@ -373,6 +373,7 @@ public class BotDeletionTests
 
     [Theory]
     [InlineData("disk")]
+    [InlineData("commit")]
     [InlineData("unknown table")]
     public void A_deletion_that_fails_changes_nothing_and_is_tried_again_at_the_next_start(string failure)
     {
@@ -381,7 +382,13 @@ public class BotDeletionTests
         FillAccount(world, bot, "Standard");
         uint? earned = (Saves.LoadCharacter("Example")!.Experience ?? 0) + 5;
         EarnUnsaved("Example");
+        var beforeCommit = Saves.Db.BeforeCommit;
         if (failure == "disk") Saves.FailWrite = name => name == bot.Account;
+        else if (failure == "commit") Saves.Db.BeforeCommit = (db, writes) =>
+        {
+            beforeCommit?.Invoke(db, writes);
+            if (writes) throw new IOException("commit failed");
+        };
         // What a later LocalExile or another mod may add.
         else Sql($"CREATE TABLE character_later (save INTEGER NOT NULL REFERENCES character_saves (id)) STRICT; INSERT INTO character_later SELECT id FROM character_saves WHERE name = 'Example'");
         var before = Everything();
@@ -393,11 +400,11 @@ public class BotDeletionTests
             Assert.Contains(world.Said, line => line.Contains("could not be deleted"));
             Assert.Contains("Example", File.ReadAllText(world.State));
         }
-        finally { Saves.FailWrite = null; }
+        finally { Saves.FailWrite = null; Saves.Db.BeforeCommit = beforeCommit; }
         // What the server had not saved yet is still there.
         Checkpoint();
         Assert.Equal(earned, Saves.LoadCharacter("Example")!.Experience);
-        if (failure != "disk") Sql("DELETE FROM character_later");
+        if (failure == "unknown table") Sql("DELETE FROM character_later");
         var next = world.Director(max: 0, extra: "delete");
         world.Run(next, () => DeleteAll(next));
         Assert.Null(Store.GetAccount(bot.AccountId));

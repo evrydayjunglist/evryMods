@@ -24,7 +24,8 @@ sealed partial class BotDirector
         lock (_bots) next = _extra.Find(s => !_closing.TryGetValue(s.CharacterId, out end) || end.IsCompleted);
         if (next is null) return false;
         string? why;
-        try { why = Delete(next, end); }
+        // Hold the connection lock through the commit and cache cleanup so a checkpoint cannot race them.
+        try { why = Saves.Db.Read(() => Delete(next, end)); }
         catch (Exception error) { why = $"it could not be deleted: {error.Message}"; }
         lock (_bots)
         {
@@ -51,6 +52,7 @@ sealed partial class BotDirector
     // within each of them only. The character goes first: a stop in between leaves an empty bot account, which the next start deletes.
     string? Delete(SavedBot s, Task<bool>? end)
     {
+        (string Name, List<string> Stashes)? removed = null;
         string? why = Saves.Atomically(() =>
         {
             if (_accounts.GetAccount(s.AccountId) is not { } account) return "the account is gone";
@@ -62,14 +64,17 @@ sealed partial class BotDirector
                 if (end is not null && !Bot.IsSaved(end)) return "its last save failed, so it waits for a restart";
                 if (Program.InGame.Keys.Any(p => p.Character.Id == character.Id)) return "someone is playing it";
                 DeleteCharacter(character);
-                DeleteBelongings(account);
+                removed = (character.Name, DeleteBelongings(account));
                 Saves.Db.SetMeta(PendingDeletion(account.Id), account.Name);
-                // Last, so a failure above takes nothing of what it earned.
-                BotPlay.DropUnsaved(character.Name);
-                CharacterEquipmentState.Replaced(character.Name);
             }
             return null;
         });
+        if (removed is { } bot)
+        {
+            BotPlay.DropUnsaved(bot.Name);
+            CharacterEquipmentState.Replaced(bot.Name);
+            foreach (string key in bot.Stashes) AccountStash.Forget(key);
+        }
         return why ?? Saves.Atomically(() =>
         {
             if (_accounts.GetAccount(s.AccountId) is not { } account || !IsEmptyBot(account)
@@ -97,17 +102,18 @@ sealed partial class BotDirector
         "reward_items", "disenchant_queue"];
 
     // What the server keeps under the account's name and number. A bot in a party picks up gold, which is its account's.
-    static void DeleteBelongings(Account account)
+    static List<string> DeleteBelongings(Account account)
     {
-        foreach (string key in StashKeys(account.Name, StringComparison.Ordinal))
+        var stashes = StashKeys(account.Name, StringComparison.Ordinal);
+        foreach (string key in stashes)
         {
             for (int tab = Saves.LoadStash(key)!.Tabs.Count - 1; tab >= 0; tab--) Saves.PutStashTab(key, tab, []);
             Saves.PutStash(key, new([]));
             Execute("DELETE FROM stash_saves WHERE account = $v", key);
-            AccountStash.Forget(key);
         }
         foreach (string table in Villages) Execute($"DELETE FROM village_{table} WHERE account = $v COLLATE BINARY", account.Name);
         Execute("DELETE FROM account_friends WHERE owner = $v OR friend = $v", account.Id.ToString());
+        return stashes;
     }
 
     // The account's own stash, its guild tabs and its merchant tabs, in every league it ever was in. No account's name holds a colon
