@@ -26,8 +26,8 @@ public sealed class PlayerBotsModule : IModule
         }
         var route = BotQuest.Route(module.Folder);
         if (route.Count == 0) { module.Log("bots: no route (story-main.md, story-side.md)"); return; }
-        // What it saves. The bots' state of the time it was LocalExile's module is copied here once: without it, a start
-        // would take every bot account for an orphan and delete it. A copy, so a LocalExile with the module keeps its bots.
+        // What it saves. The bots' state of the time it was LocalExile's module is copied here once, so the bots go on where
+        // they were. A copy, so a LocalExile with the module keeps its bots.
         string data = Path.Combine("data", "mods", module.Manifest.Id), state = Path.Combine(data, "bots.json");
         string old = Path.Combine(Program.ModulesFolder, "Custom", "PlayerBots", "state", "bots.json");
         if (!File.Exists(state) && File.Exists(old))

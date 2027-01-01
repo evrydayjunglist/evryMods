@@ -99,11 +99,7 @@ public class BotResumeLimitTests
             var director = new BotDirector(new(PersistenceMode: "persistent", DeathChancePerQuest: 0), route, new BotLog(dir), _ => { }, state);
             foreach (var (from, to) in new[] { (1, 3), (40, 40) })
             {
-                var bot = new Bot
-                {
-                    AccountId = Guid.NewGuid(), CharacterId = Guid.NewGuid(), Account = "Levels_bot", Name = "BotLevels" + Guid.NewGuid().ToString("N"),
-                    Class = CharacterClass.Witch, PeerId = 1, Town = "1_1_town", Level = from, GearLevel = from,
-                };
+                var bot = BotOwnershipTests.MakeBot("Levels" + from, level: from);
                 for (int i = 0; i < 10; i++) director.FinishQuest(bot, DateTime.UtcNow);
                 Assert.Equal(10, bot.QuestIndex);
                 Assert.Equal(to, bot.Level);
@@ -138,10 +134,7 @@ public class BotResumeLimitTests
         try
         {
             var store = new SqliteAccountStore(Saves.Db);
-            var account = new Account(Guid.NewGuid(), "EndgameExile_bot", "PlayerBots:persist", "", DateTimeOffset.UtcNow);
-            store.AddAccount(account);
-            var actor = new AccountService(store).CreateCharacter(account.Id, "EndgameExile", CharacterClass.Witch).Value!;
-            store.UpdateCharacter(actor with { Level = 72, LastTown = "2_11_endgame_town" });
+            var actor = store.GetCharacter(BotOwnershipTests.MakeBot("EndgameExile", "2_11_endgame_town", 72).CharacterId)!;
 
             var director = new BotDirector(new(MaxBots: 5, PersistenceMode: "persistent"), [], new BotLog(dir), _ => { }, state);
             director.Start();

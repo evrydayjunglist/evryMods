@@ -34,18 +34,10 @@ sealed partial class BotDirector
                     || (b.Body is null && string.Equals(b.Town, player.Layout.Id, StringComparison.OrdinalIgnoreCase)
                         && b.Phase is BotPhase.Arriving or BotPhase.Walking or BotPhase.Idling)));
             if (bot is null) return BotInvite.NotFound;
+            if (NotOurs(bot) is { } why) { Hold(bot, why); return BotInvite.NotFound; }
 
             if (!PartyRoster.TryAddCompanion(player, Companion(bot, player.Layout.Hash), out party)) return BotInvite.Refused;
-            try
-            {
-                if (!IsPersistent)
-                {
-                    // Select from the inviting town once. Later area changes preserve earned levels and experience.
-                    int level = LevelForTown(bot.Level, bot.Town, _random);
-                    if (level != bot.Level) { bot.Level = level; Dress(bot); StopBody(bot); }
-                }
-                SaveProgress(bot);
-            }
+            try { SaveProgress(bot); }
             catch
             {
                 PartyRoster.RemoveCompanion(party, bot.Account);
