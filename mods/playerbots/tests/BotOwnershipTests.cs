@@ -639,6 +639,12 @@ public class BotOwnershipTests
         }
     }
 
+    sealed class PausedFrame(Task resume) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) =>
+            resume.ContinueWith(_ => callback(state), TaskScheduler.Default);
+    }
+
     [Theory]
     [InlineData("playing")]
     [InlineData("stopping")]
@@ -659,7 +665,11 @@ public class BotOwnershipTests
             EarnUnsaved(bot.Name);
             if (when == "after reload")
             {
-                director.Stop();
+                // Chat runs /mod_reload in the area frame. It cannot pump callbacks until the stalled update finishes.
+                var previous = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(new PausedFrame(updates.Task));
+                try { director.Stop(); }
+                finally { SynchronizationContext.SetSynchronizationContext(previous); }
                 director = world.Director(max: 0);
                 director.Start();
             }

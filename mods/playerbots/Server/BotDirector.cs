@@ -989,6 +989,7 @@ sealed partial class BotDirector
     }
 
     // A reload can leave the old body waiting for its frame with no director stepping this bot.
+    // The ownership check must run even if the frame that called /mod_reload is still blocked.
     async Task<bool> CloseBody(Bot bot, Player player)
     {
         var closing = BotPlay.CloseAsync(player, () => NotOurs(bot) is null);
@@ -1001,12 +1002,12 @@ sealed partial class BotDirector
                     if (!closing.IsCompleted) BotPlay.DropUnsaved(bot.Name);
                     break;
                 }
-                try { return await closing.WaitAsync(TimeSpan.FromSeconds(1)); }
+                try { return await closing.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
                 catch (TimeoutException) { }
             }
         }
         catch (Exception error) { _log.Error(bot.Account, bot.Name, error); }
-        return await closing;
+        return await closing.ConfigureAwait(false);
     }
 
     async Task StepTownBody(Bot bot, List<Player> observers)
