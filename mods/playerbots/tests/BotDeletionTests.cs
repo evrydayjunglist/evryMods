@@ -446,6 +446,19 @@ public class BotDeletionTests
     }
 
     [Fact]
+    public void The_retry_marker_is_removed_only_after_the_account_deletion_commits()
+    {
+        using var world = new World();
+        var bot = MakeBot("Example");
+        Sql("CREATE TRIGGER pause_cleanup BEFORE DELETE ON meta WHEN old.key LIKE 'playerbots/deleting/%' BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        var director = world.Director(max: 0, extra: "delete");
+        world.Run(director, () => Assert.True(director.DeleteExtra()));
+        Assert.Equal(1, World.Count("SELECT count(*) FROM meta WHERE key LIKE 'playerbots/deleting/%'"));
+        Assert.Null(Store.GetAccount(bot.AccountId));
+        Assert.Null(Store.GetCharacter(bot.CharacterId));
+    }
+
+    [Fact]
     public void An_empty_account_is_not_evidence_of_an_interrupted_deletion()
     {
         using var world = new World();

@@ -36,6 +36,9 @@ sealed partial class BotDirector
         {
             _deleted++;
             _log.Write(next.Account, next.Name, "deleted: over the limit");
+            // Keep the marker until auth.db commits. A crash here only leaves a marker for an account that is gone.
+            try { Saves.Atomically(() => Execute("DELETE FROM meta WHERE key = $v", PendingDeletion(next.AccountId))); }
+            catch (Exception error) { _log.Error(next.Account, next.Name, error); }
         }
         if (_extra.Count == 0) _console($"bots: deleted {_deleted} over the limit of {_settings.MaxBots}");
         return true;
@@ -73,7 +76,6 @@ sealed partial class BotDirector
                 || Saves.Db.GetMeta(PendingDeletion(account.Id)) != account.Name) return "its account changed while it was deleted";
             if (NameClash("", account.Name) is { } clash) return clash;
             Execute("DELETE FROM accounts WHERE id = $v", account.Id.ToString());
-            Execute("DELETE FROM meta WHERE key = $v", PendingDeletion(account.Id));
             return null;
         });
     }
