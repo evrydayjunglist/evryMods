@@ -319,11 +319,13 @@ sealed partial class BotDirector
         // Every version made the two names this way. Whoever gave one another name has plans for it.
         if (deleting && account.Name != character.Name + "_bot") return "it was renamed";
         if (HasImportedBuild(character.Id)) return "someone imported a build onto it";
-        // The databases keep names of English letters apart by themselves.
-        if (System.Text.Ascii.IsValid(bot.Name) && System.Text.Ascii.IsValid(account.Name)) return null;
-        return Named(bot.Name, account.Name).Any(n => n.Found != n.Name)
-            ? "another character's or account's name differs only in letter case" : null;
+        return NameClash(bot.Name, account.Name);
     }
+
+    static string? NameClash(string character, string account) =>
+        // The databases keep names of English letters apart by themselves.
+        !(System.Text.Ascii.IsValid(character) && System.Text.Ascii.IsValid(account)) && Named(character, account).Any(n => n.Found != n.Name)
+            ? "another character's or account's name differs only in letter case" : null;
 
     // The characters, saves and accounts that have these names in any letter case. The databases ignore the case of English letters
     // only, but the server keeps unsaved items, experience and stashes by name and ignores it in every alphabet: two such names share

@@ -344,6 +344,24 @@ public class BotDeletionTests
         Assert.Equal(person, Store.GetAccount(person.Id));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_empty_bot_account_takes_nothing_of_a_person_whose_name_differs_only_in_letter_case(bool personIsThere)
+    {
+        using var world = new World();
+        var bot = MakeBot("Лада");
+        DeleteCharacterOnly(bot);
+        // The database keeps these two apart. Without the person's account it is what one left.
+        if (personIsThere) Assert.True(new AccountService(Store).Register("лада_bot", "fictional").Ok);
+        foreach (string key in new[] { "лада_bot", "guild:лада_bot (Gone)" }) Saves.PutStash(key, new([], Gold: 50));
+        var stashes = Everything().Where(row => row.Contains("лада")).ToList();
+        var director = world.Director(max: 0, extra: "delete");
+        world.Run(director, () => DeleteAll(director));
+        Assert.Equal(stashes, Everything().Where(row => row.Contains("лада")));
+        Assert.Equal(personIsThere, Store.GetAccount(bot.AccountId) is not null);
+    }
+
     [Fact]
     public void Extra_bots_are_deleted_unless_the_setting_says_otherwise()
     {

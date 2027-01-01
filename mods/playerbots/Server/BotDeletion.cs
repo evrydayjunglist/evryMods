@@ -62,6 +62,7 @@ sealed partial class BotDirector
                 CharacterEquipmentState.Replaced(character.Name);
             }
             else if (!IsEmptyBot(account)) return "the account is not an empty bot account";
+            else if (NameClash("", account.Name) is { } clash) return clash;
             else DeleteBelongings(account);
             return null;
         });
@@ -92,7 +93,7 @@ sealed partial class BotDirector
     // What the server keeps under the account's name and number. A bot in a party picks up gold, which is its account's.
     static void DeleteBelongings(Account account)
     {
-        foreach (string key in StashKeys(account.Name))
+        foreach (string key in StashKeys(account.Name, StringComparison.Ordinal))
         {
             for (int tab = Saves.LoadStash(key)!.Tabs.Count - 1; tab >= 0; tab--) Saves.PutStashTab(key, tab, []);
             Saves.PutStash(key, new([]));
@@ -105,7 +106,7 @@ sealed partial class BotDirector
 
     // The account's own stash, its guild tabs and its merchant tabs, in every league it ever was in. No account's name holds a colon
     // or a space, so nobody else's key looks like one of these.
-    static List<string> StashKeys(string account) => Saves.Db.Read(() =>
+    static List<string> StashKeys(string account, StringComparison letters) => Saves.Db.Read(() =>
     {
         List<string> keys = [];
         using var command = Saves.Db.Command("SELECT account FROM stash_saves");
@@ -113,13 +114,13 @@ sealed partial class BotDirector
         while (rows.Read())
         {
             string key = rows.GetString(0), owner = key.StartsWith("guild:") || key.StartsWith("trade:") ? key[6..] : key;
-            if (owner.Equals(account, StringComparison.OrdinalIgnoreCase) || owner.StartsWith(account + " (", StringComparison.OrdinalIgnoreCase)) keys.Add(key);
+            if (owner.Equals(account, letters) || owner.StartsWith(account + " (", letters)) keys.Add(key);
         }
         return keys;
     });
 
-    // An account that is gone can have left these, and they may be a person's.
-    static bool HasBelongings(string account) => StashKeys(account).Count != 0 || Saves.Db.Read(() =>
+    // An account that is gone can have left these, and they may be a person's. The server's memory does not tell letter case apart.
+    static bool HasBelongings(string account) => StashKeys(account, StringComparison.OrdinalIgnoreCase).Count != 0 || Saves.Db.Read(() =>
     {
         using var command = Saves.Db.Command("SELECT EXISTS (SELECT 1 FROM village_towns WHERE account = $v)", ("$v", account));
         return Convert.ToInt64(command.ExecuteScalar()) != 0;
