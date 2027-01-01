@@ -200,7 +200,8 @@ sealed partial class BotDirector
                 continue;
             }
             bool elsewhere = !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase);
-            if (IsExtra(elsewhere)) { _extra.Add(s); continue; }
+            // A person's account is not announced as one to delete.
+            if (IsExtra(elsewhere) && Place(s.AccountId) != 0) { _extra.Add(s); continue; }
             if (_bots.Count + _refused >= _settings.MaxBots || elsewhere)
             {
                 _held.Add(s);
@@ -255,6 +256,7 @@ sealed partial class BotDirector
             {
                 _log.Write(account.Name, "-", "left alone: this bot account does not hold just one character");
                 _console($"bots: {account.Name} left alone: this bot account does not hold just one character");
+                if (characters.Count > 1 && _bots.Count + _refused < _settings.MaxBots) _refused++;
                 continue;
             }
             bool elsewhere = !string.Equals(c.League, _settings.League, StringComparison.OrdinalIgnoreCase), extra = IsExtra(elsewhere);
@@ -269,8 +271,9 @@ sealed partial class BotDirector
             };
             if (extra) { _extra.Add(Saved(recovered, DateTime.UtcNow)); continue; }
             if (_closing.TryGetValue(c.Id, out var body)) recovered.Closing = body;
-            string? why = NotOurs(recovered);
-            if (why is not null || _bots.Count + _refused >= _settings.MaxBots)
+            bool full = _bots.Count + _refused >= _settings.MaxBots;
+            string? why = full ? null : NotOurs(recovered);
+            if (why is not null || full)
             {
                 _held.Add(Saved(recovered, DateTime.UtcNow));
                 if (why is not null) { _refused++; Report(recovered, why); }

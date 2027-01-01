@@ -62,6 +62,7 @@ sealed partial class BotDirector
                 CharacterEquipmentState.Replaced(character.Name);
             }
             else if (!IsEmptyBot(account)) return "the account is not an empty bot account";
+            else if (!account.Name.EndsWith("_bot", StringComparison.Ordinal)) return "it was renamed";
             else if (NameClash("", account.Name) is { } clash) return clash;
             else DeleteBelongings(account);
             return null;
@@ -100,7 +101,7 @@ sealed partial class BotDirector
             Execute("DELETE FROM stash_saves WHERE account = $v", key);
             AccountStash.Forget(key);
         }
-        foreach (string table in Villages) Execute($"DELETE FROM village_{table} WHERE account = $v", account.Name);
+        foreach (string table in Villages) Execute($"DELETE FROM village_{table} WHERE account = $v COLLATE BINARY", account.Name);
         Execute("DELETE FROM account_friends WHERE owner = $v OR friend = $v", account.Id.ToString());
     }
 
@@ -122,8 +123,10 @@ sealed partial class BotDirector
     // An account that is gone can have left these, and they may be a person's. The server's memory does not tell letter case apart.
     static bool HasBelongings(string account) => StashKeys(account, StringComparison.OrdinalIgnoreCase).Count != 0 || Saves.Db.Read(() =>
     {
-        using var command = Saves.Db.Command("SELECT EXISTS (SELECT 1 FROM village_towns WHERE account = $v)", ("$v", account));
-        return Convert.ToInt64(command.ExecuteScalar()) != 0;
+        using var command = Saves.Db.Command("SELECT account FROM village_towns");
+        using var rows = command.ExecuteReader();
+        while (rows.Read()) if (rows.GetString(0).Equals(account, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     });
 
     static void Execute(string sql, string value)

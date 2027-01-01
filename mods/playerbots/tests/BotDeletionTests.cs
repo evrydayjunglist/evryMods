@@ -184,8 +184,9 @@ public class BotDeletionTests
                 world.Run(director, () => DeleteAll(director));
                 Assert.Equal(before, Everything());
             }
-            // Nobody finds an account with a password without the file.
-            if (listed || change != "password") Assert.Contains(world.Said, line => line.Contains(said));
+            // With a password it is a person's, which is nothing to talk about.
+            if (change != "password") Assert.Contains(world.Said, line => line.Contains(said));
+            else Assert.DoesNotContain(world.Said, line => line.Contains("delet") || line.Contains(bot.Name));
         }
     }
 
@@ -200,7 +201,7 @@ public class BotDeletionTests
         world.Run(director, () => DeleteAll(director));
         // World checks the person's. The bot is found by its own account.
         Assert.Null(Store.GetAccount(bot.AccountId));
-        Assert.Contains(world.Said, line => line.Contains("Untouched") && line.Contains("a person's"));
+        Assert.DoesNotContain(world.Said, line => line.Contains("Untouched"));
     }
 
     [Theory]
@@ -291,6 +292,30 @@ public class BotDeletionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_bot_left_alone_takes_one_place_and_none_over_the_limit(bool listed)
+    {
+        using var world = new World();
+        Bot first = MakeBot("Alda"), second = MakeBot("Bram"), third = MakeBot("Cora");
+        Happen(world, first, "sibling");
+        Happen(world, third, "import");
+        if (listed) List(world, first, second, third);
+        var director = world.Director(max: 2);
+        world.Run(director, () =>
+        {
+            var resumed = Assert.Single(director._bots);
+            Assert.Equal("Bram", resumed.Name);
+            Assert.True(new AccountService(Store).SetPassword(second.Account, "fictional").Ok);
+            (resumed.BuildUnchecked, resumed.QuestIndex) = (false, 1);
+            Assert.Throws<InvalidOperationException>(() => director.BeginQuest(resumed, DateTime.UtcNow));
+            // One new bot for the person's. The first one's place stays its own.
+            for (int day = 1; day < 4; day++) director.EnsureTownPopulation([], DateTime.UtcNow.AddDays(day));
+            Assert.NotEqual("Bram", Assert.Single(director._bots).Name);
+        });
+    }
+
+    [Theory]
     [InlineData("disk")]
     [InlineData("unknown table")]
     public void A_deletion_that_fails_changes_nothing_and_is_tried_again_at_the_next_start(string failure)
@@ -360,6 +385,23 @@ public class BotDeletionTests
         world.Run(director, () => DeleteAll(director));
         Assert.Equal(stashes, Everything().Where(row => row.Contains("лада")));
         Assert.Equal(personIsThere, Store.GetAccount(bot.AccountId) is not null);
+    }
+
+    [Theory]
+    [InlineData("Claimed", true)]
+    [InlineData("Example_bot", false)]
+    public void An_empty_bot_account_someone_renamed_stays_and_one_in_other_letters_keeps_its_village(string name, bool stays)
+    {
+        using var world = new World();
+        var bot = MakeBot("Example");
+        DeleteCharacterOnly(bot);
+        Store.UpdateAccount(Store.GetAccount(bot.AccountId)! with { Name = name });
+        // What a person's account that is gone left: the village tables do not tell English letter case apart by themselves.
+        Sql("INSERT INTO village_towns (account, league) VALUES ('example_BOT', 'Standard')");
+        var director = world.Director(max: 0, extra: "delete");
+        world.Run(director, () => DeleteAll(director));
+        Assert.Equal(stays, Store.GetAccount(bot.AccountId) is not null);
+        Assert.Equal(1, World.Count("SELECT count(*) FROM village_towns"));
     }
 
     [Fact]
