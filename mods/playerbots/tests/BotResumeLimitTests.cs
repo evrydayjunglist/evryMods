@@ -55,11 +55,9 @@ public class BotResumeLimitTests
         try
         {
             var store = new SqliteAccountStore(Saves.Db);
-            var account = new Account(Guid.NewGuid(), "AuditBot", "PlayerBots:test", "", DateTimeOffset.UtcNow);
-            store.AddAccount(account);
-            var actor = new AccountService(store).CreateCharacter(account.Id, "AuditBot", CharacterClass.Ranger).Value!;
-            File.WriteAllText(state, JsonSerializer.Serialize(new[] { new { AccountId = account.Id, CharacterId = actor.Id,
-                Account = account.Name, actor.Name, actor.Class, Level = 1, QuestIndex = 0, Deaths = 0 } }));
+            var actor = store.GetCharacter(BotOwnershipTests.MakeBot("AuditBot").CharacterId)!;
+            File.WriteAllText(state, JsonSerializer.Serialize(new[] { new { actor.AccountId, CharacterId = actor.Id,
+                Account = "AuditBot_bot", actor.Name, actor.Class, Level = 1, QuestIndex = 0, Deaths = 0 } }));
             foreach (var (limit, league, active) in new[] { (0, "Standard", 0), (1, "Other", 0), (1, "Standard", 1) })
             {
                 var director = new BotDirector(new(MaxBots: limit, League: league), [], new BotLog(dir), _ => { }, state);

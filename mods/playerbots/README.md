@@ -70,33 +70,40 @@ options to keep everyone at their own level. Scaling never changes a bot's saved
 - **Town visits**: after a quest, a quick visit (out of its own portal by an NPC, hands the quest in, leaves by portal)
   or a stay (by the stash and the guild stash, a few things to do). In `auto` and `custom` modes, occupied towns get
   priority for new bots. All towns share one spawn timer. An empty town may have to wait for the next spawn or a
-  quest to finish. Cycling bots can visit another town between quests and resume their route afterwards. Persistent
-  bots stay in their own act, so earlier towns can empty once everyone reaches endgame. In `organic` mode, only
-  the bots' own quest and map cycles determine where they visit.
+  quest to finish. Cycling bots can visit another town between quests during the campaign and resume their route
+  afterwards. Persistent bots stay in their own act. In `organic` mode, only the bots' own quest and map cycles
+  determine where they visit.
 - **After the campaign**: in both modes a bot that finished all 82 quests runs simulated maps from Karui Shores, up to level 100
-  and on from there, as the same character. It keeps its XP and main inventory when its equipment improves. Over time more
-  of the population reaches maps, so the early towns get quieter.
+  and on from there, as the same character. It keeps its XP and main inventory when its equipment improves. It also keeps its
+  place in `maxBots`, so in both modes the towns of Acts 1 to 10 empty once every bot has reached maps.
 
-A restart resumes every bot where it was. Bots missing from `data/mods/playerbots/bots.json` are recovered from the save
-database in both modes, with the quest estimated from their town. Going from `persistent` to `cycling` moves a campaign
+A restart resumes the bots. Their name, class, level, equipment and town come from the save database, and
+`data/mods/playerbots/bots.json` adds what they were doing and how far their quests are. Bots missing from it, or older in it
+than in the database, get their quest estimated from their town. Going from `persistent` to `cycling` moves a campaign
 bot's level into its town's range. A `bots.json` that cannot be read is left as it is, and the mod does not start.
 
 ## Whose character it is
 
 The mod never deletes an account or a character. A bot account carries a mark in place of its password hash (`PlayerBots:`,
-which no real hash holds). Before it writes to a bot or shows it, the mod checks the databases again. The bot is left alone, with the
-reason in the server console and the log, when:
+which no real hash holds). The mod checks the databases before it writes to a bot or brings it into play, and every second
+while it is in play. The bot is left alone, with the reason in the server console and the log, when:
 
-- its account has a password, or is not the one the bot was made with;
+- its account has a password, or the character and the account were not made together;
 - there is another character on its account;
 - someone imported a build onto it, moved it to another league, or it died in Hardcore;
-- someone is playing it, or its last save failed.
+- its name and someone else's differ only in letter case. The database allows that for names in other alphabets, but
+  the server would mix up their items;
+- someone is playing it, or its save failed or cannot be read.
 
-It keeps its place in `maxBots`, so it is not replaced by a new account. A restart looks at it again.
+A bot listed in `bots.json` keeps its place in `maxBots`, so it is not replaced by a new account. After a restart the mod looks at
+it again. Bots of a league other than the `league` setting wait without a place.
 
 To play a bot's character yourself, stop the server, set a password on its account in Waypoint and start again. If the
-password is set while the server runs, the login waits until the bot has let go of the character, and is refused if that takes
-longer than 30 seconds.
+password is set while the server runs, the bot leaves about a second later. A login waits until the bot has let go of the
+character, and is refused if that takes longer than 30 seconds.
+
+Restore `auth.db` and `characters.db` from the same backup, as Waypoint does. An older `auth.db` beside newer characters still
+says that an account you took over is a bot's.
 
 ## Files
 

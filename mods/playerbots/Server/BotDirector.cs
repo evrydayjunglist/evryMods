@@ -68,11 +68,14 @@ sealed class Bot
     public Player? Body;
     /// <summary>The end of its last body: true once what it held is saved. Nothing writes the character before that.</summary>
     public Task<bool> Closing = Task.FromResult(true);
-    public bool BodySaved => Closing is { IsCompletedSuccessfully: true, Result: true };
-    /// <summary>Its next quest waits for <see cref="Closing"/>.</summary>
+    public bool BodySaved => IsSaved(Closing);
+    public static bool IsSaved(Task<bool> closing) => closing is { IsCompletedSuccessfully: true, Result: true };
+    /// <summary>Its next quest waits for <see cref="Closing"/> or for <see cref="BuildUnchecked"/>.</summary>
     public bool QuestWaits;
-    /// <summary>Resumed, and not yet looked at whether its saved build still fits it (CheckBuild).</summary>
+    /// <summary>Resumed, and not yet compared with its save (CheckBuild).</summary>
     public bool BuildUnchecked;
+    /// <summary>When its live body is next asked whether the character is still the mod's.</summary>
+    public DateTime NextOwnerCheck;
     public (int X, int Y)? WalkOrderedTo;
     public DateTime WalkStartedAt;
 }
@@ -110,6 +113,7 @@ sealed partial class BotDirector
     public BotDirector(BotSettings settings, List<BotQuest> route, BotLog log, Action<string> console, string statePath)
     {
         (_settings, _route, _log, _console, _statePath) = (settings, route, log, console, statePath);
+        _closing = AppContext.GetData(ClosingBodies) as Dictionary<Guid, Task<bool>> ?? [];
         _townCount = Math.Max(1, _route.Select(q => q.Town).Distinct(StringComparer.Ordinal).Count());
         _nextSpawn = DateTime.UtcNow.AddSeconds(settings.FirstSpawnSeconds);
     }
@@ -165,26 +169,26 @@ sealed partial class BotDirector
     sealed record SavedBot(Guid AccountId, Guid CharacterId, string Account, string Name, CharacterClass Class, int Level, int QuestIndex, int Deaths,
         BotPhase Phase = BotPhase.Questing, string? Town = null, double X = 0, double Y = 0, double TargetX = 0, double TargetY = 0,
         string? TargetKind = null, string? Doing = null, double SecondsLeft = 0, int ActivitiesLeft = 0,
-        bool Quick = false, List<string>? Gear = null, int GearLevel = 0, string? LeaderName = null, uint Party = 0);
+        bool Quick = false, List<string>? Gear = null, int GearLevel = 0, string? LeaderName = null, uint Party = 0, bool QuestWaits = false);
 
     // Keep inactive characters in the save across population and league changes, and those that are not provably ours now.
     readonly List<SavedBot> _held = [];
     // How many of them were refused (NotOurs): they keep their place in the limit, so no new account replaces each one.
     int _refused;
 
-    /// <summary>The bodies a reload's old director had not finished saving, by character: the new one leaves those bots alone
-    /// until they are. Only runtime types: each load of this assembly has its own of ours.</summary>
+    /// <summary>The ends of bodies by character, whether their bots are in play or not. A reload hands on those that are not
+    /// saved: nothing writes such a character before it is, and never after that save failed. Only runtime types: each load of
+    /// this assembly has its own of ours.</summary>
+    internal readonly Dictionary<Guid, Task<bool>> _closing;
     const string ClosingBodies = "LocalExile.PlayerBots.Closing";
 
     void Resume()
     {
         var saved = File.Exists(_statePath) ? JsonSerializer.Deserialize<List<SavedBot>>(File.ReadAllText(_statePath)) ?? [] : [];
-        var closing = AppContext.GetData(ClosingBodies) as Dictionary<Guid, Task<bool>>;
-        AppContext.SetData(ClosingBodies, null);
         foreach (var s in saved.DistinctBy(s => s.CharacterId))
         {
             if (_accounts.GetCharacter(s.CharacterId) is not { } character) continue;
-            if (_bots.Count >= _settings.MaxBots || !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase))
+            if (_bots.Count + _refused >= _settings.MaxBots || !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase))
             {
                 _held.Add(s);
                 continue;
@@ -192,14 +196,14 @@ sealed partial class BotDirector
             var bot = new Bot
             {
                 AccountId = s.AccountId, CharacterId = s.CharacterId, Account = _accounts.GetAccount(s.AccountId)?.Name ?? s.Account,
-                Name = character.Name, Class = s.Class,
+                Name = character.Name, Class = character.Class,
                 PeerId = unchecked((uint)Interlocked.Increment(ref _nextPeer)), Level = s.Level, QuestIndex = s.QuestIndex, Deaths = s.Deaths,
                 Phase = s.Phase, Town = s.Town ?? "1_1_town", X = s.X, Y = s.Y, TargetX = s.TargetX, TargetY = s.TargetY,
                 TargetKind = s.TargetKind, Doing = s.Doing ?? "продолжает", ActivitiesLeft = s.ActivitiesLeft,
                 Until = DateTime.UtcNow.AddSeconds(Math.Max(0, s.SecondsLeft)),
-                Quick = s.Quick, Gear = s.Gear ?? [], GearLevel = s.GearLevel, BuildUnchecked = true,
+                Quick = s.Quick, Gear = s.Gear ?? [], GearLevel = s.GearLevel, QuestWaits = s.QuestWaits, BuildUnchecked = true,
             };
-            if (closing?.GetValueOrDefault(s.CharacterId) is { } body) bot.Closing = body;
+            if (_closing.TryGetValue(s.CharacterId, out var body)) bot.Closing = body;
             if (NotOurs(bot) is { } why)
             {
                 _held.Add(s);
@@ -217,10 +221,6 @@ sealed partial class BotDirector
                     (bot.Leader, bot.LeaderName, bot.Party) = (leader, s.LeaderName, s.Party);
                 else (bot.Phase, bot.Until, bot.Doing) = (BotPhase.Questing, DateTime.UtcNow, "идёт дальше по квестам");
             }
-            if (bot.Leader is null && !KeepsLevel(bot))
-            {
-                bot.Level = LevelForTown(bot.Level, bot.Town, _random);
-            }
             _bots.Add(bot);
             // A bot an earlier version left waiting for room in a town goes on with its quests.
             if (bot.Doing.StartsWith("ждёт", StringComparison.Ordinal))
@@ -230,34 +230,24 @@ sealed partial class BotDirector
         var known = _bots.Select(b => b.AccountId).Concat(_held.Select(b => b.AccountId)).ToHashSet();
         foreach (var account in _accounts.Accounts().Where(a => IsBot(a) && !known.Contains(a.Id)))
         {
-            // Spawn makes an account and its one character in the same instant. Any other character got there some other way.
-            if (_accounts.CharactersOf(account.Id) is not [var c] || c.CreatedUtc != account.CreatedUtc)
+            if (_accounts.CharactersOf(account.Id) is not [var c])
             {
-                _log.Write(account.Name, "-", "left alone: this marked account does not hold just the one character it was made with");
+                _log.Write(account.Name, "-", "left alone: this bot account does not hold just one character");
+                _console($"bots: {account.Name} left alone: this bot account does not hold just one character");
                 continue;
             }
             if (!string.Equals(c.League, _settings.League, StringComparison.OrdinalIgnoreCase)) continue;
             string town = string.IsNullOrWhiteSpace(c.LastTown) ? "1_1_town" : c.LastTown;
-            int questIndex = town == EndgameTown && c.Level >= 68
-                ? _route.Count
-                : Math.Max(0, _route.FindIndex(q => q.Town == town));
             var recovered = new Bot
             {
                 AccountId = account.Id, CharacterId = c.Id, Account = account.Name, Name = c.Name, Class = c.Class,
                 PeerId = unchecked((uint)Interlocked.Increment(ref _nextPeer)),
-                Level = Math.Clamp(c.Level, 1, 100), Town = town, QuestIndex = questIndex,
-                Phase = BotPhase.Questing, Until = DateTime.UtcNow, Doing = "восстановлен из сохранения", BuildUnchecked = true,
+                Level = c.Level, GearLevel = c.Level, Town = town, QuestIndex = QuestAt(town, c.Level),
+                Phase = BotPhase.Questing, QuestWaits = true, Doing = "восстановлен из сохранения", BuildUnchecked = true,
             };
-            // Its save has what the file would have told: what it wears, and the levels it gained in a party since its last
-            // quest. Without them it would get a new build, which in cycling mode replaces the whole save.
-            if (CharacterSaves.Load(c.Name) is { } save)
-            {
-                while (recovered.Level < 100 && save.Experience >= CharacterStats.ExperienceFor(recovered.Level + 1)) recovered.Level++;
-                (recovered.Gear, recovered.GearLevel) = (GearOf(save.Inventories), recovered.Level);
-            }
-            if (closing?.GetValueOrDefault(c.Id) is { } body) recovered.Closing = body;
+            if (_closing.TryGetValue(c.Id, out var body)) recovered.Closing = body;
             string? why = NotOurs(recovered);
-            if (why is not null || _bots.Count >= _settings.MaxBots)
+            if (why is not null || _bots.Count + _refused >= _settings.MaxBots)
             {
                 _held.Add(Saved(recovered, DateTime.UtcNow));
                 if (why is not null) { _refused++; Report(recovered, why); }
@@ -296,11 +286,30 @@ sealed partial class BotDirector
         if (_accounts.GetAccount(bot.AccountId) is not { } account) return "the account is gone";
         if (!IsBot(account)) return "the account has a password, so it is a person's now";
         if (_accounts.CharactersOf(account.Id).Count != 1) return "the account has another character";
+        // Spawn makes an account and its one character in the same instant. Any other character got there some other way.
+        if (character.CreatedUtc != account.CreatedUtc) return "the character is not the one the account was made with";
         if (!string.Equals(character.Name, bot.Name, StringComparison.Ordinal)) return "the character was renamed";
         if (!string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase)) return "the character is in another league";
         if (character.HardcoreDeath is not null) return "the character died in Hardcore";
-        return HasImportedBuild(character.Id) ? "someone imported a build onto it" : null;
+        if (HasImportedBuild(character.Id)) return "someone imported a build onto it";
+        // The databases keep names of English letters apart by themselves.
+        return !System.Text.Ascii.IsValid(bot.Name) && Namesakes(bot.Name, account.Name) > 2
+            ? "another character's or account's name differs only in letter case" : null;
     }
+
+    // How many characters and accounts have these names in any letter case. The databases ignore the case of English letters only,
+    // but the server keeps unsaved items, experience and stashes by name and ignores it in every alphabet: two such names share them.
+    static int Namesakes(string character, string account) => Saves.Db.Read(() =>
+    {
+        int found = 0;
+        foreach (var (table, name) in new[] { ("account_characters", character), ("accounts", account) })
+        {
+            using var command = Saves.Db.Command($"SELECT name FROM {table} WHERE length(name) = $length", ("$length", name.EnumerateRunes().Count()));
+            using var rows = command.ExecuteReader();
+            while (rows.Read()) if (string.Equals(rows.GetString(0), name, StringComparison.OrdinalIgnoreCase)) found++;
+        }
+        return found;
+    });
 
     // A build import keeps what it replaced under the character's id (the Gateway's CharacterBuildImports).
     static bool HasImportedBuild(Guid character) => Saves.Db.Read(() =>
@@ -352,19 +361,22 @@ sealed partial class BotDirector
     {
         lock (_bots)
         {
-            if (!_bots.Contains(bot)) return null;
+            if (_stop.IsCancellationRequested || bot.BuildUnchecked || !_bots.Contains(bot)) return null;
             if (NotOurs(bot) is { } why) { Hold(bot, why); return null; }
-            if (bot.BuildUnchecked) CheckBuild(bot);
             var player = BotPlay.Open(_accounts.GetCharacter(bot.CharacterId)!, bot.Account, host);
-            if (global::Game.ClaimCharacter(player).Count != 0)
+            if (global::Game.ClaimCharacter(player) is [var playing, ..])
             {
-                global::Game.ReleaseCharacter(player);
+                global::Game.ClaimCharacter(playing);
                 Hold(bot, "someone is playing it");
                 return null;
             }
             return bot.Body = player;
         }
     }
+
+    // Where the route goes on for a character of whom only the town and level are known.
+    int QuestAt(string town, int level) =>
+        town == EndgameTown && level >= 68 ? _route.Count : Math.Max(0, _route.FindIndex(q => q.Town == town));
 
     void SaveState()
     {
@@ -378,7 +390,7 @@ sealed partial class BotDirector
 
     static SavedBot Saved(Bot b, DateTime now) => new(b.AccountId, b.CharacterId, b.Account, b.Name, b.Class, b.Level, b.QuestIndex, b.Deaths,
         b.Phase, b.Town, b.X, b.Y, b.TargetX, b.TargetY, b.TargetKind, b.Doing, (b.Until - now).TotalSeconds, b.ActivitiesLeft,
-        b.Quick, b.Gear, b.GearLevel, b.LeaderName, b.Party);
+        b.Quick, b.Gear, b.GearLevel, b.LeaderName, b.Party, b.QuestWaits);
 
     public void Stop()
     {
@@ -389,7 +401,7 @@ sealed partial class BotDirector
         {
             foreach (var bot in _bots) StopBody(bot);
             // Not waited for: a /mod_reload in chat stops the director from the area's own frame, which is where they are saved.
-            AppContext.SetData(ClosingBodies, _bots.Where(b => !b.Closing.IsCompleted).ToDictionary(b => b.CharacterId, b => b.Closing));
+            AppContext.SetData(ClosingBodies, _closing.Where(c => !Bot.IsSaved(c.Value)).ToDictionary());
         }
         // A state file that could not be read is left as it is.
         if (_resumed) try { SaveState(); } catch (IOException) { }
@@ -453,9 +465,12 @@ sealed partial class BotDirector
 
     // ---- accounts and characters ----
 
+    // A save without a character, as a partial restore leaves it, is someone's too.
+    internal static bool NameTaken(string name) => Namesakes(name, name + "_bot") != 0 || CharacterSaves.Load(name) is not null;
+
     void Spawn(string? town = null)
     {
-        string name = BotNames.Pick(_random, n => _accounts.FindCharacter(n) is not null || _accounts.FindAccount(n + "_bot") is not null);
+        string name = BotNames.Pick(_random, NameTaken);
         var cls = (CharacterClass)_random.Next(Enum.GetValues<CharacterClass>().Length);
         var now = DateTimeOffset.UtcNow;
         // No password anyone knows: a bot never logs in through Auth. Its hash is the bot mark (IsBot), not a real hash.
@@ -492,12 +507,14 @@ sealed partial class BotDirector
     {
         StopBody(bot);
         // A new kit under a body still being saved would be overwritten by it: Step comes back when it is done.
-        if (bot.QuestWaits = !bot.BodySaved) { (bot.Phase, bot.Until) = (BotPhase.Questing, now); return; }
+        if (bot.QuestWaits = !bot.BodySaved || bot.BuildUnchecked) { (bot.Phase, bot.Until) = (BotPhase.Questing, now); return; }
         int[] minutes = _settings.QuestMinutes is [var lo, var hi] ? [lo, hi] : [2, 6];
         if (InEndgame(bot))
         {
+            bool arrives = bot.Town != EndgameTown;
             bot.Town = EndgameTown;
             if (bot.Level < 68) { bot.Level = 68; Dress(bot); SaveProgress(bot); }
+            else if (arrives) SaveProgress(bot);
             bot.Phase = BotPhase.Questing;
             bot.Until = now.AddSeconds(_random.Next(minutes[0] * 60, minutes[1] * 60 + 1));
             int tier = Math.Clamp(1 + (bot.Level - 68) / 2, 1, 16);
@@ -648,11 +665,28 @@ sealed partial class BotDirector
     static List<string> GearOf(Dictionary<byte, List<CharacterSaves.SavedPlacement>> inventories) =>
         [.. inventories.Values.SelectMany(i => i).Select(i => Program.Items.ByHash(i.Item.Type)?.Id).OfType<string>()];
 
-    // A resumed bot whose saved build is from an earlier version or another level gets a new one, once its last body is saved.
+    // A resumed bot is what the databases say, once its last body is saved: bots.json is some seconds older after every stop, and
+    // can be any file someone put there. Then one whose build is from an earlier version or another level gets a new one.
     void CheckBuild(Bot bot)
     {
-        if (NeedsBuildOnResume(bot, CharacterSaves.ModuleData(bot.Name, "PlayerBots.BuildVersion"),
-            CharacterSaves.Load(bot.Name)?.Experience))
+        if (_accounts.GetCharacter(bot.CharacterId) is not { } character) { Hold(bot, "the character is gone"); return; }
+        var save = CharacterSaves.Load(bot.Name);
+        int level = Math.Clamp(character.Level, 1, 100);
+        // The levels it gained in a party since its last quest are in its experience only.
+        while (level < 100 && save?.Experience >= CharacterStats.ExperienceFor(level + 1)) level++;
+        if (bot.Level != level) (bot.Level, bot.GearLevel) = (level, level);
+        if (save is not null) bot.Gear = GearOf(save.Inventories);
+        if (bot.Leader is null)
+        {
+            if (!string.IsNullOrWhiteSpace(character.LastTown) && character.LastTown != bot.Town)
+            {
+                // 1.4.4 did not save the town of a bot's first map.
+                if (!InEndgame(bot) || level < 68) bot.QuestIndex = QuestAt(character.LastTown, level);
+                (bot.Town, bot.Phase, bot.QuestWaits) = (character.LastTown, BotPhase.Questing, true);
+            }
+            if (!KeepsLevel(bot)) bot.Level = LevelForTown(level, bot.Town, _random);
+        }
+        if (NeedsBuildOnResume(bot, CharacterSaves.ModuleData(bot.Name, "PlayerBots.BuildVersion"), save?.Experience))
         { Dress(bot); SaveProgress(bot); }
         bot.BuildUnchecked = false;
     }
@@ -668,7 +702,17 @@ sealed partial class BotDirector
     {
         if (bot.Closing.IsCompleted && !bot.BodySaved)
         { Hold(bot, "its last save failed, so it waits for a restart"); return; }
-        if (bot.BuildUnchecked && bot.Body is null && bot.BodySaved) CheckBuild(bot);
+        if (bot.Body is not null && now >= bot.NextOwnerCheck)
+        {
+            bot.NextOwnerCheck = now.AddSeconds(1);
+            if (NotOurs(bot) is { } why) { Hold(bot, why); return; }
+        }
+        if (bot.BuildUnchecked && bot.BodySaved)
+        {
+            try { CheckBuild(bot); }
+            catch (Exception error) { _log.Error(bot.Account, bot.Name, error); Hold(bot, $"its save can't be used: {error.Message}"); }
+            if (bot.BuildUnchecked) return;
+        }
         if (bot.Phase is BotPhase.Following or BotPhase.Departing) { StepWithLeader(bot, now); return; }
         if (bot.Phase == BotPhase.Questing)
         {
@@ -892,9 +936,16 @@ sealed partial class BotDirector
 
     void StopBody(Bot bot)
     {
-        if (bot.Body is { } old) { BotPlay.ClearControlledIntent(old); bot.Closing = BotPlay.CloseAsync(old, () => NotOurs(bot) is null); }
-        bot.Body = null;
-        bot.WalkOrderedTo = null;
+        lock (_bots)
+        {
+            if (bot.Body is { } old)
+            {
+                BotPlay.ClearControlledIntent(old);
+                _closing[bot.CharacterId] = bot.Closing = BotPlay.CloseAsync(old, () => NotOurs(bot) is null);
+            }
+            bot.Body = null;
+            bot.WalkOrderedTo = null;
+        }
     }
 
     async Task StepTownBody(Bot bot, List<Player> observers)
@@ -991,6 +1042,7 @@ sealed partial class BotDirector
         var position = current.Walk.Position(current.Frames.Now(current));
         bool levelChanged = bot.Level != current.Pools.Level;
         (bot.X, bot.Y, bot.Level) = (position.X, position.Y, current.Pools.Level);
-        if (levelChanged) await SendParty(leader, bot.Party);
+        // A reload in chat waits for this loop in the leader's own frame, which this may be waiting for.
+        if (levelChanged) await SendParty(leader, bot.Party).WaitAsync(_stop.Token);
     }
 }

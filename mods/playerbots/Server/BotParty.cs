@@ -27,7 +27,7 @@ sealed partial class BotDirector
         lock (_bots)
         {
             bot = _bots.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase)
-                && b.Leader is null
+                && b.Leader is null && b.BodySaved && !b.BuildUnchecked
                 // Visible to this player in the same instance, or standing in the same town (a module reload clears Body
                 // until the next tick; BeginQuest resets Phase to Questing before changing Town).
                 && (ReferenceEquals(b.Body?.Instance, player.Instance)

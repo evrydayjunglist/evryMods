@@ -31,6 +31,15 @@ public class BotOwnershipTests
     static object Entry(Bot b) => new { b.AccountId, b.CharacterId, b.Account, b.Name, b.Class, b.Level, b.QuestIndex, b.Deaths,
         b.Town, SecondsLeft = 9999, b.Gear, b.GearLevel };
 
+    // A change only the server's memory holds, as a party kill leaves it: experience and a gem's.
+    static void EarnUnsaved(string name)
+    {
+        CharacterSaves.AddExperience(name, 0, xp => xp + 5);
+        Assert.NotEmpty(PlayerInventories.For(name, Program.Items).ChangeSocketedGems((_, gem) => gem with { GemExperience = gem.GemExperience + 7 }));
+    }
+    // What the Gateway's timer does, and its shutdown.
+    static void Checkpoint() { CharacterSaves.SaveExperience(); PlayerInventories.SaveAllUnsaved(); Saves.FlushDirty(); }
+
     sealed class World : IDisposable
     {
         readonly string dir = Directory.CreateTempSubdirectory("bot-owner-").FullName;
@@ -115,12 +124,14 @@ public class BotOwnershipTests
     [InlineData("hardcore", "Hardcore")]
     [InlineData("human account", "another account")]
     [InlineData("human character", "another account")]
+    [InlineData("other character", "not the one the account was made with")]
+    [InlineData("letter case", "letter case")]
     public void What_is_not_provably_a_bots_is_left_alone(string change, string said)
     {
         foreach (bool whileRunning in new[] { false, true })
         {
             using var world = new World();
-            var bot = MakeBot("Example");
+            var bot = MakeBot(change == "letter case" ? "Лада" : "Example");
             // The state file pairs a bot with a person's account or character.
             if (change == "human account") bot = With(bot, world.Human.AccountId, bot.CharacterId, bot.Name);
             if (change == "human character") bot = With(bot, bot.AccountId, world.Human.Id, world.Human.Name);
@@ -133,6 +144,8 @@ public class BotOwnershipTests
                     case "sibling": Assert.True(new AccountService(Store).CreateCharacter(bot.AccountId, "Sibling", CharacterClass.Duelist).Ok); break;
                     case "import": Saves.Db.SetMeta($"character-build-backup/{bot.CharacterId:N}/{Guid.NewGuid():N}", "{}"); break;
                     case "league": Store.UpdateCharacter(character with { League = "Hardcore" }); break;
+                    case "other character": Store.UpdateCharacter(character with { CreatedUtc = character.CreatedUtc.AddSeconds(1) }); break;
+                    case "letter case": Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "лада", CharacterClass.Ranger).Ok); break;
                     case "hardcore": Store.UpdateCharacter(character with { HardcoreDeath = new("Standard", DateTimeOffset.UtcNow, true) }); break;
                 }
             }
@@ -167,6 +180,49 @@ public class BotOwnershipTests
     static Bot With(Bot b, Guid account, Guid character, string name) => new() { AccountId = account, CharacterId = character, Account = b.Account, Name = name,
         Class = b.Class, PeerId = 1, Level = b.Level, GearLevel = b.GearLevel, Gear = b.Gear };
 
+    [Theory]
+    [InlineData("cycling", "older")]
+    [InlineData("persistent", "older")]
+    [InlineData("persistent", "a level behind")]
+    [InlineData("cycling", "newer")]
+    [InlineData("persistent", "newer")]
+    public void A_state_file_that_differs_from_the_databases_never_changes_the_character(string mode, string file)
+    {
+        using var world = new World();
+        // newer: the databases are from a backup, which has no state file.
+        var bot = file == "newer" ? MakeBot("Example", "1_3_town", 15) : MakeBot("Example", Endgame, 95);
+        string before = World.Rows(bot);
+        var wrong = With(bot, bot.AccountId, bot.CharacterId, bot.Name);
+        (wrong.Town, wrong.Level, wrong.QuestIndex, wrong.Class) = file switch
+        {
+            "older" => ("1_1_town", 2, 0, CharacterClass.Marauder),
+            "newer" => (Endgame, 90, Route.Count, bot.Class),
+            _ => (Endgame, 94, Route.Count, bot.Class),
+        };
+        wrong.GearLevel = wrong.Level;
+        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { Entry(wrong) }));
+        var director = world.Director(mode);
+        world.Run(director, () =>
+        {
+            var resumed = Assert.Single(director._bots);
+            for (int i = 0; i < 3; i++) director.Step(resumed, DateTime.MinValue, []);
+            Assert.Equal((bot.Level, bot.Town, file == "newer" ? 1 : Route.Count, bot.Class), (resumed.Level, resumed.Town, resumed.QuestIndex, resumed.Class));
+            Assert.Equal(before, World.Rows(bot));
+        });
+    }
+
+    [Fact]
+    public void A_new_bot_never_takes_a_name_someone_has_or_had_a_save_under()
+    {
+        using var world = new World();
+        Assert.False(BotDirector.NameTaken("Example"));
+        CharacterSaves.Write("Example", new(new(), Experience: 777));
+        Assert.True(BotDirector.NameTaken("Example"));
+        Assert.True(new AccountService(Store).Register("злата_BOT", "fictional").Ok);
+        Assert.True(BotDirector.NameTaken("Злата"));
+        Assert.True(BotDirector.NameTaken("UNTOUCHED"));
+    }
+
     [Fact]
     public void A_marked_account_is_recovered_only_with_the_one_character_it_was_made_with()
     {
@@ -197,6 +253,7 @@ public class BotOwnershipTests
         {
             var resumed = Assert.Single(director._bots);
             Assert.Equal("Renamed", resumed.Name);
+            director.Step(resumed, DateTime.MinValue, []);
             resumed.QuestIndex = 1;
             director.BeginQuest(resumed, DateTime.UtcNow);
             Assert.InRange(resumed.Level, 11, 21);
@@ -216,8 +273,17 @@ public class BotOwnershipTests
         var director = world.Director(mode);
         director._bots.Add(bot);
         void Lap() { director.BeginQuest(bot, DateTime.UtcNow); director.FinishQuest(bot, DateTime.UtcNow); }
-        for (int i = 0; i < 400 && bot.Level < 100; i++) Lap();
+        while (bot.Town != Endgame) Lap();
+        // From here on it keeps what it has through every new kit.
+        CharacterSaves.ChangeModuleData("Example", "witness", _ => "kept");
+        for (int i = 0; i < 400 && bot.Level < 100; i++)
+        {
+            uint had = CharacterSaves.Load("Example")!.Experience!.Value;
+            Lap();
+            Assert.True(CharacterSaves.Load("Example")!.Experience >= had);
+        }
         Assert.Equal((Route.Count, 100, Endgame), (bot.QuestIndex, bot.Level, bot.Town));
+        Assert.Equal("kept", CharacterSaves.ModuleData("Example", "witness"));
         for (int i = 0; i < 25; i++) Lap();
         Assert.Same(bot, Assert.Single(director._bots));
         Assert.Equal(100, Store.GetCharacter(bot.CharacterId)!.Level);
@@ -237,38 +303,111 @@ public class BotOwnershipTests
     }
 
     [Fact]
-    public void A_new_build_waits_for_the_last_bodys_save_also_across_a_reload()
+    public void A_new_build_waits_for_the_last_bodys_save_also_across_reloads()
     {
         using var world = new World();
+        using var wire = new PartyFollowerTests.Wire();
+        var host = world.Runtime.PlayerOf(new InstanceState(), wire, "Host", areaId: "1_1_town");
+        host.Character.League = "Standard";
         var bot = MakeBot("Example");
         bot.QuestIndex = 1;
         var closing = new TaskCompletionSource<bool>();
-        bot.Closing = closing.Task;
         string rows = World.Rows(bot);
         var old = world.Director();
+        old._closing[bot.CharacterId] = bot.Closing = closing.Task;
         old._bots.Add(bot);
+        bot.Phase = BotPhase.Idling;
+        Assert.Equal(BotInvite.NotFound, old.Invite(host, "Example").Result);
         old.BeginQuest(bot, DateTime.UtcNow);
         old.Step(bot, DateTime.UtcNow, []);
         Assert.Equal(rows, World.Rows(bot));
-        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { Entry(bot) }));
-        old.Stop();
+        // Stop writes the file as any save of the state does.
+        File.WriteAllText(world.State, "[]");
+        world.Run(old, () => { });
+        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { new { bot.AccountId, bot.CharacterId, bot.Account, bot.Name, bot.Class, bot.Level,
+            bot.QuestIndex, bot.Deaths, bot.Town, Phase = bot.Phase, bot.Gear, bot.GearLevel, bot.QuestWaits } }));
 
+        // In between a director that keeps every bot out of play.
+        world.Run(world.Director(max: 0), () => { });
         var director = world.Director();
         world.Run(director, () =>
         {
             var resumed = Assert.Single(director._bots);
             Assert.Same(closing.Task, resumed.Closing);
-            director.BeginQuest(resumed, DateTime.UtcNow);
             director.Step(resumed, DateTime.UtcNow, []);
             Assert.Equal(rows, World.Rows(bot));
             closing.SetResult(true);
             director.Step(resumed, DateTime.UtcNow, []);
+            // It began the quest it waited for, and did not finish it unplayed.
+            Assert.Equal(1, resumed.QuestIndex);
             Assert.InRange(Store.GetCharacter(bot.CharacterId)!.Level, 11, 21);
-            resumed.Closing = Task.FromResult(false);
-            director.Step(resumed, DateTime.UtcNow, []);
-            Assert.Empty(director._bots);
+            director._closing[resumed.CharacterId] = resumed.Closing = Task.FromResult(false);
+        });
+        // A reload does not make a failed save good.
+        var last = world.Director();
+        world.Run(last, () =>
+        {
+            last.Step(Assert.Single(last._bots), DateTime.UtcNow, []);
+            Assert.Empty(last._bots);
         });
         Assert.Contains(world.Said, line => line.Contains("last save failed"));
+        AppContext.SetData("LocalExile.PlayerBots.Closing", null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_body_in_play_goes_as_soon_as_its_character_is_a_persons(bool reused)
+    {
+        using var world = new World();
+        using var wire = new PartyFollowerTests.Wire();
+        var host = world.Runtime.PlayerOf(new InstanceState(), wire, "Host", areaId: "1_1_town");
+        var bot = MakeBot("Example");
+        var director = world.Director();
+        director._bots.Add(bot);
+        var body = director.OpenBody(bot, host)!;
+        BotPlay.BodyOf(body).Prepared = true;
+        director.Step(bot, DateTime.UtcNow, []);
+        Assert.Same(body, bot.Body);
+        EarnUnsaved("Example");
+
+        Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
+        if (reused)
+        {
+            // The person renames it, and another character of theirs gets the name the body still has.
+            Assert.True(Store.RenameCharacter(bot.CharacterId, "Renamed"));
+            Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "Example", CharacterClass.Ranger).Ok);
+            CharacterSaves.Write("Example", BotPlay.BuildControlledPlayer(CharacterClass.Ranger, 30));
+        }
+        string rows = World.Rows(bot), now = Saves.Get(SaveDatabase.Table.Characters, "Example")!;
+        director.Step(bot, DateTime.UtcNow.AddSeconds(1), []);
+        Assert.Empty(director._bots);
+        Assert.Null(bot.Body);
+        Assert.True(await bot.Closing.WaitAsync(TimeSpan.FromSeconds(10)));
+        Checkpoint();
+        Assert.Equal(rows, World.Rows(bot));
+        Assert.Equal(now, Saves.Get(SaveDatabase.Table.Characters, "Example"));
+        director.Stop();
+    }
+
+    [Fact]
+    public async Task A_bodys_end_saves_what_it_earned_and_never_drops_what_a_person_of_that_name_did()
+    {
+        using var world = new World();
+        using var wire = new PartyFollowerTests.Wire();
+        var host = world.Runtime.PlayerOf(new InstanceState(), wire, "Host", areaId: "1_1_town");
+        var bot = MakeBot("Example");
+        foreach (bool ours in new[] { true, false })
+        {
+            uint had = CharacterSaves.Load("Example")!.Experience!.Value;
+            var body = BotPlay.Open(Store.GetCharacter(bot.CharacterId)!, bot.Account, host);
+            BotPlay.BodyOf(body).Prepared = true;
+            EarnUnsaved("Example");
+            if (!ours) world.Runtime.PlayerOf(new InstanceState(), wire, "Example").Connection.Driven = null; // a client's
+            Assert.True(await BotPlay.CloseAsync(body, () => ours));
+            Checkpoint();
+            Assert.Equal(had + 5, CharacterSaves.Load("Example")!.Experience);
+        }
     }
 
     [Fact]
@@ -320,6 +459,8 @@ public class BotOwnershipTests
         Assert.Null(director.OpenBody(bot, host));
         Assert.Empty(director._bots);
         Assert.False(playing.Closed);
+        Assert.Same(playing, Assert.Single(Game.ClaimCharacter(world.Runtime.PlayerOf(area, wire, "Example") is var next
+            && (next.Character.Id = bot.CharacterId) is not null ? next : playing)));
         Game.ForgetClaimedCharacters();
         director.Stop();
     }

@@ -25,7 +25,7 @@
       "type": "choice", "default": "cycling",
       "options": [
         { "value": "cycling", "label": "Cycling (campaign bots change towns)" },
-        { "value": "persistent", "label": "Persistent (level 1-100 world)" }
+        { "value": "persistent", "label": "Persistent (bots stay in their act)" }
       ],
       "label": "Character lifecycle",
       "description": "Bots finish the campaign and then run maps up to level 100 in both modes, and are never deleted. Cycling lets a campaign bot visit other towns between quests, with a level and equipment to match. Persistent keeps each bot in its own act and never lowers its level."

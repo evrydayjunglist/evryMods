@@ -69,9 +69,8 @@ public static partial class BotPlay
                     RemoveObjects(player);
                     try
                     {
-                        bool write = ours();
-                        if (!write) CharacterSaves.ForgetExperience(Program.CharacterName(player));
-                        Program.GameLogicOrNull?.Save(player, prepared: write && BodyOf(player).Prepared);
+                        if (ours()) Program.GameLogicOrNull?.Save(player, prepared: BodyOf(player).Prepared);
+                        else DropUnsaved(Program.CharacterName(player));
                         saved = true;
                     }
                     finally { Program.GameLogicOrNull?.Left(player); }
@@ -86,6 +85,15 @@ public static partial class BotPlay
             player.Connection.Ended.TrySetResult();
         }
         return saved;
+    }
+
+    // The server's timer saves what a character earned by its name, later: what a refused body earned must not reach the save
+    // that way. Once a person is in the game under that name, the experience and items kept for it are theirs.
+    static void DropUnsaved(string name)
+    {
+        if (Program.InGame.Keys.Any(p => p.HasClient && string.Equals(Program.CharacterName(p), name, StringComparison.OrdinalIgnoreCase))) return;
+        CharacterSaves.ForgetExperience(name);
+        PlayerInventories.Invalidate(name);
     }
 
     // The others' clients take a bot's object and its minions away.
