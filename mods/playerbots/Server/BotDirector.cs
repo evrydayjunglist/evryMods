@@ -981,11 +981,32 @@ sealed partial class BotDirector
             if (bot.Body is { } old)
             {
                 BotPlay.ClearControlledIntent(old);
-                _closing[bot.CharacterId] = bot.Closing = BotPlay.CloseAsync(old, () => NotOurs(bot) is null);
+                _closing[bot.CharacterId] = bot.Closing = CloseBody(bot, old);
             }
             bot.Body = null;
             bot.WalkOrderedTo = null;
         }
+    }
+
+    // A reload can leave the old body waiting for its frame with no director stepping this bot.
+    async Task<bool> CloseBody(Bot bot, Player player)
+    {
+        var closing = BotPlay.CloseAsync(player, () => NotOurs(bot) is null);
+        try
+        {
+            while (!closing.IsCompleted)
+            {
+                if (NotOurs(bot) is not null)
+                {
+                    if (!closing.IsCompleted) BotPlay.DropUnsaved(bot.Name);
+                    break;
+                }
+                try { return await closing.WaitAsync(TimeSpan.FromSeconds(1)); }
+                catch (TimeoutException) { }
+            }
+        }
+        catch (Exception error) { _log.Error(bot.Account, bot.Name, error); }
+        return await closing;
     }
 
     async Task StepTownBody(Bot bot, List<Player> observers)

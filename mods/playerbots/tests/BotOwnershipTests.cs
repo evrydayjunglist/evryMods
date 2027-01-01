@@ -639,8 +639,11 @@ public class BotOwnershipTests
         }
     }
 
-    [Fact]
-    public async Task A_login_during_a_delayed_close_discards_unsaved_bot_progress_before_the_checkpoint()
+    [Theory]
+    [InlineData("playing")]
+    [InlineData("stopping")]
+    [InlineData("after reload")]
+    public async Task A_login_during_a_delayed_close_discards_unsaved_bot_progress_before_the_checkpoint(string when)
     {
         using var world = new World();
         using var wire = new PartyFollowerTests.Wire();
@@ -654,18 +657,29 @@ public class BotOwnershipTests
         try
         {
             EarnUnsaved(bot.Name);
+            if (when == "after reload")
+            {
+                director.Stop();
+                director = world.Director(max: 0);
+                director.Start();
+            }
             Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
             string before = World.Rows(bot);
             body.Closed = true;
-            director.BeginQuest(bot, DateTime.UtcNow);
-            director.Step(bot, DateTime.UtcNow.AddSeconds(2), []);
+            if (when == "playing")
+            {
+                director.BeginQuest(bot, DateTime.UtcNow);
+                director.Step(bot, DateTime.UtcNow.AddSeconds(2), []);
+            }
+            else if (when == "stopping") director.Stop();
+            else Assert.True(SpinWait.SpinUntil(() => PlayerInventories.Current(bot.Name) is null, TimeSpan.FromSeconds(5)));
             Checkpoint();
             Assert.Equal(before, World.Rows(bot));
         }
         finally
         {
             updates.SetResult();
-            director.Stop();
+            if (when != "stopping") director.Stop();
             await bot.Closing.WaitAsync(TimeSpan.FromSeconds(10));
         }
     }
