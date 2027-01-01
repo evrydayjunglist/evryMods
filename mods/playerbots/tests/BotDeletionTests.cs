@@ -52,9 +52,9 @@ public class BotDeletionTests
     static void FillAccount(World world, Bot bot, string league)
     {
         string key = AccountStash.Key(bot.Account, league);
-        AccountStash.For(key, Program.Items).AddGold(50);
         foreach (string stash in new[] { key, "guild:" + key, "trade:" + key })
         {
+            AccountStash.For(stash, Program.Items).AddGold(50);
             Saves.PutStash(stash, new([new("1", 0, 1, 2, 3, []), new("2", 0, 1, 2, 3, [])], Gold: 50, ModuleData: new() { ["a"] = "b" }));
             Saves.PutStashTab(stash, 1, Belongings);
         }
@@ -70,8 +70,11 @@ public class BotDeletionTests
     public void Lowering_the_limit_leaves_the_databases_as_if_the_extra_bots_never_were(bool listed)
     {
         using var world = new World();
-        // Without the file the bots come back in the order of their names.
-        Bot first = MakeBot("Alda", "1_3_town", 15), second = MakeBot("Bram"), elsewhere = MakeBot("Zed", league: "Gone");
+        // Without the file the oldest stay, whatever their names.
+        Bot first = MakeBot("Yara", "1_3_town", 15), second = MakeBot("Bram"), elsewhere = MakeBot("Zed", league: "Gone");
+        // Names like the ones that go: another account's stashes, and a table of another mod.
+        foreach (string key in new[] { "Cora", "Cora_bot2", "Cora_bot-x (Gone)", "guild:g:Cora_bot", "league:Cora_bot" }) Saves.PutStash(key, new([], Gold: 1));
+        Sql("CREATE TABLE village_history (account TEXT, note TEXT) STRICT; INSERT INTO village_history VALUES ('Cora_bot', 'a')");
         var before = Everything();
         Bot third = MakeBot("Cora", "1_3_town", 15), fourth = MakeBot("Dorn", "2_11_endgame_town", 90);
         FillAccount(world, third, "Standard");
@@ -82,7 +85,7 @@ public class BotDeletionTests
         world.Run(director, () =>
         {
             DeleteAll(director);
-            Assert.Equal(["Alda", "Bram"], director._bots.Select(b => b.Name));
+            Assert.Equal(["Yara", "Bram"], director._bots.Select(b => b.Name));
             Checkpoint();
             Assert.Equal(before, Everything());
         });
@@ -100,6 +103,8 @@ public class BotDeletionTests
         var before = Everything();
         Bot here = MakeBot("Alda"), there = MakeBot("Bram", league: "Gone"), dead = MakeBot("Cora"), moved = MakeBot("Dorn", league: "Gone");
         FillAccount(world, there, "Gone");
+        // From a league it was in before.
+        foreach (string kind in new[] { "", "guild:", "trade:" }) Saves.PutStash(kind + "Alda_bot (Older)", new([], Gold: 1));
         // A death moves the character, and what it had in the Hardcore league stays under that league.
         FillAccount(world, dead, "Hardcore");
         Happen(world, dead, "hardcore");
@@ -129,8 +134,10 @@ public class BotDeletionTests
         string items = Items("Example");
         var build = Saves.LoadCharacter("Example")!;
         EarnUnsaved("Example");
+        CharacterEquipmentState.Inactive["Example"] = [1];
         var director = world.Director(max: 0, extra: "delete");
         world.Run(director, () => DeleteAll(director));
+        Assert.False(CharacterEquipmentState.Inactive.ContainsKey("Example"));
 
         // The same items, which the server would take for written already if it still remembered them under this number.
         Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "Example", CharacterClass.Ranger).Ok);
@@ -145,7 +152,7 @@ public class BotDeletionTests
         }
         Assert.Equal(stash, World.Count("SELECT max(id) FROM stash_saves"));
         Assert.True(new AccountService(Store).Register("Example_bot", "fictional").Ok);
-        Assert.Equal(0u, AccountStash.For("Example_bot", Program.Items).Gold);
+        foreach (string kind in new[] { "", "guild:", "trade:" }) Assert.Equal(0u, AccountStash.For(kind + "Example_bot", Program.Items).Gold);
     }
 
     [Theory]
@@ -154,8 +161,10 @@ public class BotDeletionTests
     [InlineData("import", "imported a build")]
     [InlineData("other character", "not the one the account was made with")]
     [InlineData("letter case", "letter case")]
-    [InlineData("account letter case", "letter case")]
-    [InlineData("crossed letter case", "letter case")]
+    [InlineData("account letter case", "renamed")]
+    [InlineData("crossed letter case", "renamed")]
+    [InlineData("renamed", "renamed")]
+    [InlineData("renamed account", "renamed")]
     public void What_is_not_provably_a_bots_is_never_deleted(string change, string said)
     {
         foreach (bool listed in new[] { true, false })
@@ -164,7 +173,9 @@ public class BotDeletionTests
             var bot = MakeBot(change.EndsWith("letter case") ? "Лада" : "Example");
             FillAccount(world, bot, "Standard");
             if (listed) List(world, bot);
-            Happen(world, bot, change);
+            if (change == "renamed") Assert.True(Store.RenameCharacter(bot.CharacterId, "Claimed"));
+            else if (change == "renamed account") Store.UpdateAccount(Store.GetAccount(bot.AccountId)! with { Name = "Claimed" });
+            else Happen(world, bot, change);
             var before = Everything();
             // At every start, and as many times.
             for (int start = 0; start < 2; start++)
@@ -254,14 +265,41 @@ public class BotDeletionTests
         Assert.Equal(when == "waiting", Store.GetCharacter(bot.CharacterId) is not null);
     }
 
+    [Fact]
+    public void A_person_who_took_over_a_bot_takes_no_place_among_the_bots()
+    {
+        using var world = new World();
+        Bot first = MakeBot("Alda"), second = MakeBot("Bram"), third = MakeBot("Cora");
+        void Take(Bot bot) => Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
+        List(world, first, second, third);
+        Take(first);
+        var director = world.Director(max: 2, extra: "delete");
+        world.Run(director, () =>
+        {
+            Assert.Equal(["Bram", "Cora"], director._bots.Select(b => b.Name));
+            Assert.False(director.DeleteExtra());
+        });
+        // While the server runs, a new bot comes for it.
+        director = world.Director(max: 1);
+        director._bots.Add(second);
+        Take(second);
+        second.QuestIndex = 1;
+        Assert.Throws<InvalidOperationException>(() => director.BeginQuest(second, DateTime.UtcNow));
+        director.EnsureTownPopulation([], DateTime.UtcNow.AddDays(1));
+        Assert.NotEqual("Bram", Assert.Single(director._bots).Name);
+        director.Stop();
+    }
+
     [Theory]
     [InlineData("disk")]
     [InlineData("unknown table")]
     public void A_deletion_that_fails_changes_nothing_and_is_tried_again_at_the_next_start(string failure)
     {
         using var world = new World();
-        var bot = MakeBot("Example");
+        var bot = MakeBot("Example", "1_3_town", 40);
         FillAccount(world, bot, "Standard");
+        uint? earned = (Saves.LoadCharacter("Example")!.Experience ?? 0) + 5;
+        EarnUnsaved("Example");
         if (failure == "disk") Saves.FailWrite = name => name == bot.Account;
         // What a later LocalExile or another mod may add.
         else Sql($"CREATE TABLE character_later (save INTEGER NOT NULL REFERENCES character_saves (id)) STRICT; INSERT INTO character_later SELECT id FROM character_saves WHERE name = 'Example'");
@@ -275,6 +313,9 @@ public class BotDeletionTests
             Assert.Contains("Example", File.ReadAllText(world.State));
         }
         finally { Saves.FailWrite = null; }
+        // What the server had not saved yet is still there.
+        Checkpoint();
+        Assert.Equal(earned, Saves.LoadCharacter("Example")!.Experience);
         if (failure != "disk") Sql("DELETE FROM character_later");
         var next = world.Director(max: 0, extra: "delete");
         world.Run(next, () => DeleteAll(next));
@@ -293,11 +334,13 @@ public class BotDeletionTests
         List(world, bot);
         // What a stop between the two files leaves: characters.db is done, auth.db is not.
         DeleteCharacterOnly(bot);
+        Saves.PutStash("Example_bot (Older)", new([], Gold: 1));
         // A new account has no character yet either.
         var person = new AccountService(Store).Register("Newcomer", "fictional").Value!;
         var director = world.Director(max: max, extra: extra);
         world.Run(director, () => { Assert.Empty(director._bots); DeleteAll(director); });
         Assert.Equal(extra == "keep", Store.GetAccount(bot.AccountId) is not null);
+        Assert.Equal(extra == "keep", Saves.LoadStash("Example_bot (Older)") is not null);
         Assert.Equal(person, Store.GetAccount(person.Id));
     }
 

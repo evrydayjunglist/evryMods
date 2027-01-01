@@ -174,8 +174,10 @@ sealed partial class BotDirector
 
     // Keep inactive characters in the save across population and league changes, and those that are not provably ours now.
     readonly List<SavedBot> _held = [];
-    // How many of them were refused (NotOurs): they keep their place in the limit, so no new account replaces each one.
+    // How many of them were refused (NotOurs): they keep their place in the limit, so no new account replaces each one. A person's
+    // account has no place in it.
     int _refused;
+    int Place(Guid account) => _accounts.GetAccount(account) is { } a && IsBot(a) ? 1 : 0;
 
     /// <summary>The ends of bodies by character, whether their bots are in play or not. A reload hands on those that are not
     /// saved: nothing writes such a character before it is, and never after that save failed. Only runtime types: each load of
@@ -219,7 +221,7 @@ sealed partial class BotDirector
             if (NotOurs(bot) is { } why)
             {
                 _held.Add(s);
-                _refused++;
+                _refused += Place(s.AccountId);
                 Report(bot, why);
                 continue;
             }
@@ -240,7 +242,7 @@ sealed partial class BotDirector
             _log.Write(bot.Account, bot.Name, $"сервер перезапущен: продолжает с того же места — {bot.Doing}");
         }
         var known = _bots.Select(b => b.AccountId).Concat(_held.Concat(_extra).Select(b => b.AccountId)).ToHashSet();
-        foreach (var account in _accounts.Accounts().Where(a => IsBot(a) && !known.Contains(a.Id)))
+        foreach (var account in _accounts.Accounts().Where(a => IsBot(a) && !known.Contains(a.Id)).OrderBy(a => a.CreatedUtc))
         {
             var characters = _accounts.CharactersOf(account.Id);
             // What a stop in the middle of a deletion leaves.
@@ -314,6 +316,8 @@ sealed partial class BotDirector
         if (!string.Equals(character.Name, bot.Name, StringComparison.Ordinal)) return "the character was renamed";
         if (!deleting && !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase)) return "the character is in another league";
         if (!deleting && character.HardcoreDeath is not null) return "the character died in Hardcore";
+        // Every version made the two names this way. Whoever gave one another name has plans for it.
+        if (deleting && account.Name != character.Name + "_bot") return "it was renamed";
         if (HasImportedBuild(character.Id)) return "someone imported a build onto it";
         // The databases keep names of English letters apart by themselves.
         if (System.Text.Ascii.IsValid(bot.Name) && System.Text.Ascii.IsValid(account.Name)) return null;
@@ -373,7 +377,7 @@ sealed partial class BotDirector
             if (live) BotPlay.DropUnsaved(bot.Name);
             if (!_bots.Remove(bot)) return;
             _held.Add(Saved(bot, DateTime.UtcNow));
-            _refused++;
+            _refused += Place(bot.AccountId);
             if (bot.Party != 0 && PartyRoster.RemoveCompanion(bot.Party, bot.Account)) _ = PartyRoster.Publish(bot.Party);
         }
         Report(bot, why);
@@ -435,7 +439,7 @@ sealed partial class BotDirector
             AppContext.SetData(ClosingBodies, _closing.Where(c => !Bot.IsSaved(c.Value)).ToDictionary());
         }
         // A state file that could not be read is left as it is.
-        if (_resumed) try { SaveState(); } catch (IOException) { }
+        if (_resumed) try { SaveState(); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         uint[] parties;
         lock (_bots)
         {
@@ -479,7 +483,7 @@ sealed partial class BotDirector
                     catch (OperationCanceledException) when (_stop.IsCancellationRequested) { StopBody(bot); }
                     catch (Exception error) { StopBody(bot); _log.Error(bot.Account, bot.Name, error); }
                 // One each pass, so hundreds of them do not hold up everyone else's saves.
-                DeleteExtra();
+                if (!_stop.IsCancellationRequested) DeleteExtra();
                 if (now >= nextStatus)
                 {
                     nextStatus = now.AddSeconds(_settings.StatusSeconds);
@@ -498,7 +502,7 @@ sealed partial class BotDirector
 
     // ---- accounts and characters ----
 
-    internal static bool NameTaken(string name) => Named(name, name + "_bot").Count != 0;
+    internal static bool NameTaken(string name) => Named(name, name + "_bot").Count != 0 || HasBelongings(name + "_bot");
 
     void Spawn(string? town = null)
     {

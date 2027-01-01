@@ -245,6 +245,11 @@ public class BotOwnershipTests
         Assert.True(BotDirector.NameTaken("UNTOUCHED"));
         CharacterSaves.Write("любава", new(new(), Experience: 777));
         Assert.True(BotDirector.NameTaken("Любава"));
+        // What an account that is gone left.
+        Saves.PutStash("guild:Lena_bot (Gone)", new([], Gold: 1));
+        Assert.True(BotDirector.NameTaken("Lena"));
+        Saves.Atomically(() => { using var c = Saves.Db.Command("INSERT INTO village_towns (account, league) VALUES ('Mara_bot', 'Gone')"); c.ExecuteNonQuery(); });
+        Assert.True(BotDirector.NameTaken("Mara"));
     }
 
     [Theory]

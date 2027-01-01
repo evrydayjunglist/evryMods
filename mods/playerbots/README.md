@@ -63,7 +63,8 @@ the server is running, or else at its next start. The bots you have had longest 
   first when you raise it.
 
 Deleting takes the account, the character, its items, its stash and its friend links. Only Waypoint's save backups still have it.
-Right before, the mod checks that it is still a bot (see below). An account you set a password on is yours and stays.
+Right before, the mod checks that it is still a bot (see below). An account you set a password on is yours and stays, and so does a
+bot you renamed.
 
 ## What a bot is
 
@@ -94,7 +95,8 @@ A restart resumes the bots. Their name, class, level, equipment and town come fr
 `data/mods/playerbots/bots.json` adds what they were doing and how far their quests are. A bot that is missing from it, or has
 another town in it than in the database, gets its quest estimated from its town. Going from `persistent` to `cycling` moves a campaign
 bot's level into its town's range. A `bots.json` that cannot be read is left as it is, and the mod does not start: move
-the file out of that folder and restart. The bots come back from the save database, as many as `maxBots` allows.
+the file out of that folder and restart. The bots come back from the save database, the oldest first and as many as `maxBots`
+allows. `extraBots` says what happens to the others.
 
 ## Whose character it is
 
@@ -111,11 +113,12 @@ The bot is left alone, with the reason in the server console and the log, when:
 - it was renamed while the server runs (it comes back under the new name after a restart), someone is playing it, or its save
   failed or cannot be read.
 
-The same reasons keep it from being deleted, except that a bot in another league or one that died in Hardcore is still a bot. A bot
-that could not be deleted is tried again at every start.
+The same reasons keep it from being deleted, except that a bot in another league, one that died in Hardcore or one whose save cannot
+be read is still a bot. One whose character or account got another name is not deleted either, also after a restart. A bot that
+could not be deleted is tried again at every start.
 
-A bot listed in `bots.json` keeps its place in `maxBots`, so it is not replaced by a new account. After a restart the mod looks at
-it again. Bots of a league other than the `league` setting wait without a place, and a start does not report them.
+A bot that is left alone keeps its place in `maxBots`, so no new account replaces it, and after a restart the mod looks at it again.
+Only one whose account has a password has no place any more: a new bot comes instead. Bots of a league other than the `league` setting wait without a place, and a start does not report them.
 
 To play a bot's character yourself, stop the server, set a password on its account in Waypoint and start again. If the
 password is set while the server runs, the bot leaves about a second later. A login waits until the bot has let go of the

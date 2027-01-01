@@ -20,10 +20,11 @@ sealed partial class BotDirector
     internal bool DeleteExtra()
     {
         SavedBot? next;
-        lock (_bots) next = _extra.Find(s => !_closing.TryGetValue(s.CharacterId, out var end) || end.IsCompleted);
+        Task<bool>? end = null;
+        lock (_bots) next = _extra.Find(s => !_closing.TryGetValue(s.CharacterId, out end) || end.IsCompleted);
         if (next is null) return false;
         string? why;
-        try { why = Delete(next); }
+        try { why = Delete(next, end); }
         catch (Exception error) { why = $"it could not be deleted: {error.Message}"; }
         lock (_bots)
         {
@@ -42,7 +43,7 @@ sealed partial class BotDirector
 
     // Why it is left alone, or null once it is gone. Characters and accounts are two files, and SQLite keeps a transaction whole
     // within each of them only. The character goes first: a stop in between leaves an empty bot account, which the next start deletes.
-    string? Delete(SavedBot s)
+    string? Delete(SavedBot s, Task<bool>? end)
     {
         string? why = Saves.Atomically(() =>
         {
@@ -52,12 +53,16 @@ sealed partial class BotDirector
                 if (NotOurs(new() { AccountId = account.Id, CharacterId = character.Id, Account = account.Name, Name = character.Name,
                     Class = character.Class, PeerId = 0 }, deleting: true) is { } refused) return refused;
                 // What a failed save left in the server's memory would be written again later.
-                if (_closing.TryGetValue(character.Id, out var end) && !Bot.IsSaved(end)) return "its last save failed, so it waits for a restart";
+                if (end is not null && !Bot.IsSaved(end)) return "its last save failed, so it waits for a restart";
                 if (Program.InGame.Keys.Any(p => p.Character.Id == character.Id)) return "someone is playing it";
-                DeleteCharacter(character, account.Name);
+                DeleteCharacter(character);
+                DeleteBelongings(account);
+                // Last, so a failure above takes nothing of what it earned.
+                BotPlay.DropUnsaved(character.Name);
+                CharacterEquipmentState.Replaced(character.Name);
             }
             else if (!IsEmptyBot(account)) return "the account is not an empty bot account";
-            Execute("DELETE FROM account_friends WHERE owner = $v OR friend = $v", account.Id.ToString());
+            else DeleteBelongings(account);
             return null;
         });
         return why ?? Saves.Atomically(() =>
@@ -70,33 +75,55 @@ sealed partial class BotDirector
 
     bool IsEmptyBot(Account account) => IsBot(account) && _accounts.CharactersOf(account.Id).Count == 0;
 
-    // The character and what the server keeps under its account's name. The server remembers the rows it wrote by a save's number, and
-    // SQLite gives a deleted save's number to the next one. So each save is emptied by the server's own writer first, and its memory is
-    // right for whoever gets the number. Rows that writer does not know make the DELETE fail (foreign keys), which undoes it all.
-    void DeleteCharacter(GameServer.Core.Accounts.Character character, string account)
+    // The server remembers the rows it wrote by a save's number, and SQLite gives a deleted save's number to the next one. So each
+    // save is emptied by the server's own writer first, and its memory is right for whoever gets the number. Rows that writer does
+    // not know make the DELETE fail (foreign keys), which undoes it all.
+    void DeleteCharacter(GameServer.Core.Accounts.Character character)
     {
-        BotPlay.DropUnsaved(character.Name);
-        CharacterEquipmentState.Replaced(character.Name);
         CharacterSaves.Write(character.Name, new([]));
         Execute("DELETE FROM character_saves WHERE name = $v AND deleted_utc IS NULL", character.Name);
         _accounts.DeleteCharacter(character.Id);
-        // A bot in a party picks up gold, which is its account's.
-        foreach (string? league in new[] { null, character.League, character.HardcoreDeath?.SourceLeague })
-            foreach (string kind in new[] { "", "guild:", "trade:" })
-            {
-                string key = kind + AccountStash.Key(account, league);
-                if (Saves.LoadStash(key) is not { } stash) continue;
-                for (int tab = 0; tab < stash.Tabs.Count; tab++) Saves.PutStashTab(key, tab, []);
-                Saves.PutStash(key, new([]));
-                Execute("DELETE FROM stash_saves WHERE account = $v", key);
-                AccountStash.Forget(key);
-            }
-        List<string> villages = [];
-        using (var command = Saves.Db.Command("SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'village_*'"))
-        using (var rows = command.ExecuteReader())
-            while (rows.Read()) villages.Add(rows.GetString(0));
-        foreach (string table in villages) Execute($"DELETE FROM {table} WHERE account = $v", account);
     }
+
+    // The server's own tables of a village (VillageStore): another mod's may have a name like these.
+    static readonly string[] Villages = ["towns", "resources", "farm_plots", "workers", "recruits", "ships", "port_quotas", "map_devices",
+        "reward_items", "disenchant_queue"];
+
+    // What the server keeps under the account's name and number. A bot in a party picks up gold, which is its account's.
+    static void DeleteBelongings(Account account)
+    {
+        foreach (string key in StashKeys(account.Name))
+        {
+            for (int tab = Saves.LoadStash(key)!.Tabs.Count - 1; tab >= 0; tab--) Saves.PutStashTab(key, tab, []);
+            Saves.PutStash(key, new([]));
+            Execute("DELETE FROM stash_saves WHERE account = $v", key);
+            AccountStash.Forget(key);
+        }
+        foreach (string table in Villages) Execute($"DELETE FROM village_{table} WHERE account = $v", account.Name);
+        Execute("DELETE FROM account_friends WHERE owner = $v OR friend = $v", account.Id.ToString());
+    }
+
+    // The account's own stash, its guild tabs and its merchant tabs, in every league it ever was in. No account's name holds a colon
+    // or a space, so nobody else's key looks like one of these.
+    static List<string> StashKeys(string account) => Saves.Db.Read(() =>
+    {
+        List<string> keys = [];
+        using var command = Saves.Db.Command("SELECT account FROM stash_saves");
+        using var rows = command.ExecuteReader();
+        while (rows.Read())
+        {
+            string key = rows.GetString(0), owner = key.StartsWith("guild:") || key.StartsWith("trade:") ? key[6..] : key;
+            if (owner.Equals(account, StringComparison.OrdinalIgnoreCase) || owner.StartsWith(account + " (", StringComparison.OrdinalIgnoreCase)) keys.Add(key);
+        }
+        return keys;
+    });
+
+    // An account that is gone can have left these, and they may be a person's.
+    static bool HasBelongings(string account) => StashKeys(account).Count != 0 || Saves.Db.Read(() =>
+    {
+        using var command = Saves.Db.Command("SELECT EXISTS (SELECT 1 FROM village_towns WHERE account = $v)", ("$v", account));
+        return Convert.ToInt64(command.ExecuteScalar()) != 0;
+    });
 
     static void Execute(string sql, string value)
     {
