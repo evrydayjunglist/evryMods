@@ -176,6 +176,42 @@ public static partial class BotPlay
         ScheduleControlledIdle(player, plan, plan.AttackUntil);
     }
 
+    // The bot's private skill acknowledgement has no client. Share the accepted cast with
+    // observers, leaving damage, targeting and cooldowns to the ordinary skill handler.
+    internal static bool? ShowFollowerSkill(Player player, string? effect, ushort skill, (int X, int Y) aim, Func<bool> current)
+    {
+        if (player.HasClient || !FollowerPlans.TryGetValue(player, out var plan) || !current()) return null;
+        var from = player.Walk.Position(AreaTime(player));
+        uint? target = plan.Target == 0 ? null : plan.Target;
+        void Show()
+        {
+            if (!player.Area.Owned || player.Closed || player.LeavingArea) return;
+            var start = InstanceProtocol.ActionStarted(player.Id, from.X, from.Y, aim.X, aim.Y, skill, 0xffff, 0, target);
+            Program.ToArea(player, start, $"0x01ab bot skill {effect}", except: player);
+            Program.ToArea(player, InstanceProtocol.ActionEnded(player.Id), "0x01ac bot skill", except: player);
+        }
+        if (player.Area.Owned) Show();
+        else if (player.Frames.Running) _ = player.Frames.Run(Show);
+        return null;
+    }
+
+    // Short and permanent loot allocation can now pick the bot as a party member. Release
+    // those holds in the area frame, leaving human allocations and their timers to Game.
+    internal static Func<Player, double, Task>? BotLootTick(Player player) =>
+        !player.HasClient && Bodies.TryGetValue(player, out _) ? ReleaseBotLoot : null;
+
+    static Task ReleaseBotLoot(Player player, double seconds)
+    {
+        if (!player.Area.Owned || player.PartyId == 0) return Task.CompletedTask;
+        var ground = player.Instance.Ground;
+        if (ground.ReleaseEnded(0, static (items, hold) => hold.Group != 0 && Bodies.TryGetValue(hold.Owner, out _)) is { } released)
+            foreach (var id in released)
+                if (ground.Get(id) is not null)
+                    Program.ToArea(player, InstanceEntities.ComponentUpdate(id, 3, [0, 0, 0, 0, 0]),
+                        "0x02bc release bot allocation", except: player);
+        return Task.CompletedTask;
+    }
+
     static bool MoveControlledFollower(Player player, (int X, int Y) at, double now)
     {
         if (player.Walk.Moving(now) && Dist(player.Walk.Destination, at) < 6) return false;

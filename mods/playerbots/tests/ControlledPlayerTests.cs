@@ -81,8 +81,9 @@ internal static class ControlledPlayerBuildChecks
                     Assert.Equal(level, Game.PrepareCharacterForArea(player, level));
                     Game.CharacterStatSources(player);
                     Assert.Empty(CharacterEquipmentState.Inactive[name]);
-                    var gems = Game.GemSkillEffects(player).ToArray();
-                    var active = Assert.Single(gems);
+                    // Equipment can grant extra skills. Check the attack or spell bound by this build.
+                    var active = Assert.Single(Game.GemSkillEffects(player),
+                        gem => Program.Skills.EffectId(gem.Effect) == build.SkillBar![1]);
                     var supported = Game.SupportedSkill(player, active.Id);
                     Assert.True(supported.RequirementsMet, $"{name}: {active.Name} requirements");
                     Assert.True(Game.SupportedHitFor(player, active.Id, suppress: false).MinTotal > 0, name);

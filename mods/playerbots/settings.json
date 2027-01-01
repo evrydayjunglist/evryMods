@@ -19,7 +19,7 @@
     "townBots": {
       "type": "range", "of": "integer", "default": [2, 5], "min": 0, "max": 25,
       "label": "Bots per town (Custom)",
-      "description": "Visiting bots kept in a town you are in when Town visitors is set to Custom, at most 25."
+      "description": "Target visitors per occupied town in Custom mode, at most 25. Visitors arrive on the spawn schedule or between quests."
     },
     "persistenceMode": {
       "type": "choice", "default": "cycling",
@@ -28,7 +28,7 @@
         { "value": "persistent", "label": "Persistent (level 1-100 world)" }
       ],
       "label": "Character lifecycle",
-      "description": "Cycling deletes a bot after all campaign quests and lets towns reassign questing bots. Persistent keeps accounts and characters through endgame up to level 100, recovers them from saves if bots.json is missing, and never warps them across acts."
+      "description": "Cycling deletes a bot after all campaign quests and lets it visit other towns between quests. Persistent keeps characters through level 100, recovers them from saves if bots.json is missing, and never warps them across acts."
     },
     "firstSpawnSeconds": {
       "type": "integer", "default": 60, "min": 0, "max": 86400, "format": "duration", "unit": "s",
@@ -43,7 +43,7 @@
     "league": {
       "type": "text", "default": "Standard", "minLength": 1,
       "label": "League",
-      "description": "The league of the bots' characters.",
+      "description": "Enable Player bots in this same league in Waypoint. If the league is missing or the mod is off there, the bots pause until you correct it and restart.",
       "applies": "restart"
     },
     "questMinutes": {

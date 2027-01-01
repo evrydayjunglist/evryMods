@@ -20,6 +20,8 @@ sealed partial class BotDirector
     // otherwise.
     public async Task<BotInvite> Invite(Player player, string name)
     {
+        if (!string.Equals(player.Character.League, _settings.League, StringComparison.OrdinalIgnoreCase))
+            return BotInvite.NotFound;
         Bot? bot;
         uint party;
         lock (_bots)
@@ -29,7 +31,7 @@ sealed partial class BotDirector
                 // Visible to this player in the same instance, or standing in the same town (a module reload clears Body
                 // until the next tick; BeginQuest resets Phase to Questing before changing Town).
                 && (ReferenceEquals(b.Body?.Instance, player.Instance)
-                    || (string.Equals(b.Town, player.Layout.Id, StringComparison.OrdinalIgnoreCase)
+                    || (b.Body is null && string.Equals(b.Town, player.Layout.Id, StringComparison.OrdinalIgnoreCase)
                         && b.Phase is BotPhase.Arriving or BotPhase.Walking or BotPhase.Idling)));
             if (bot is null) return BotInvite.NotFound;
 
@@ -54,6 +56,7 @@ sealed partial class BotDirector
             // Keep an existing live town body if it is already in the leader's instance: zero despawn flicker.
             if (bot.Body is not null && !ReferenceEquals(bot.Body.Instance, leader.Instance)) StopBody(bot);
             (bot.Leader, bot.Party, bot.Phase) = (leader, party, BotPhase.Following);
+            if (bot.Body is { } body) BindParty(body, leader, party);
             (bot.LeaderName, bot.LeaderGoneSince) = (Program.CharacterName(leader), null);
             bot.Doing = $"в группе с {Program.CharacterName(player)}";
             _log.Write(bot.Account, bot.Name, $"принял приглашение в группу от {Program.CharacterName(player)}: идёт следом");
@@ -62,10 +65,30 @@ sealed partial class BotDirector
         return BotInvite.Joined;
     }
 
+    // Social publishes to human connections. Its companion entry has no link to the live actor.
+    static void BindParty(Player body, Player leader, uint party)
+    {
+        body.PartyId = party;
+        body.PartySize = PartyRoster.Size(party);
+        SyncPartyOptions(body, leader);
+    }
+
+    internal static void SyncPartyOptions(Player body, Player leader)
+    {
+        body.PartyAllocationMode = leader.PartyAllocationMode;
+        body.PartyLevelDownscaling = leader.PartyLevelDownscaling;
+    }
+
     // Out of the party: keep the live body walking to the nearest way out of the area it is in, then resume quests.
     void Depart(Bot bot, string why)
     {
-        if (bot.Body is { } current) BotPlay.ClearControlledIntent(current);
+        if (bot.Body is { } current)
+        {
+            current.PartyId = 0;
+            current.PartySize = 1;
+            current.PartyLevelDownscaling = false;
+            BotPlay.ClearControlledIntent(current);
+        }
         bot.Phase = BotPhase.Departing;
         bot.WalkOrderedTo = null;
         bot.Doing = $"{why}: уходит к ближайшему выходу";

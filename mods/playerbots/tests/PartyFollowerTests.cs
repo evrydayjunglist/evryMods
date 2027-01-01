@@ -1,4 +1,5 @@
 using GameServer.Modules.PlayerBots;
+using GameServer.Modules.Social;
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
@@ -11,6 +12,99 @@ namespace GameServer.Gateway.Tests;
 
 public sealed class PartyFollowerTests
 {
+    [Fact]
+    public void Accepted_skill_reaches_observers_once_and_only_bot_loot_is_released()
+    {
+        using var runtime = new Runtime();
+        using var wire = new Wire();
+        var instance = new InstanceState();
+        var leader = runtime.PlayerOf(instance, wire, "Leader");
+        leader.Connection.Driven = null;
+        var bot = runtime.PlayerOf(instance, wire, "Visitor");
+        leader.PartyId = bot.PartyId = 257;
+        bot.Walk.Teleport(100, 100, 0);
+        BotPlay.HoldControlledFollowerAttack(bot, 0, .75, 0x08000001);
+        var previous = GameArea.Own(bot.Area);
+        try
+        {
+            Assert.Null(BotPlay.ShowFollowerSkill(bot, "Cleave", 259, (105, 102), () => false));
+            Assert.Null(BotPlay.ShowFollowerSkill(leader, "Cleave", 259, (105, 102), () => true));
+            Assert.Empty(bot.Area.Delta.Take());
+            Assert.Null(BotPlay.ShowFollowerSkill(bot, "Cleave", 259, (105, 102), () => true));
+            var records = bot.Area.Delta.Take();
+            Assert.Equal(2, records.Count);
+            Assert.All(records, r => { Assert.True(r.For(leader)); Assert.False(r.For(bot)); });
+            Assert.Equal(InstanceProtocol.ActionStarted(bot.Id, 100, 100, 105, 102, 259, 0xffff, 0, 0x08000001), records[0].Bytes);
+            Assert.Equal(InstanceProtocol.ActionEnded(bot.Id), records[1].Bytes);
+
+            var ground = instance.Ground;
+            uint HeldFor(Player owner)
+            {
+                uint id = ground.Add(new(100, 100, ItemCatalog.Create(Program.Items.Find("Driftwood Wand")!)));
+                ground.Allocate(id, GroundAllocation.For(owner, 300000, owner.PartyId));
+                return id;
+            }
+            uint humanDrop = HeldFor(leader), botDrop = HeldFor(bot);
+            Assert.True(ground.AllocatedToOther(botDrop, leader));
+            Assert.Null(BotPlay.BotLootTick(leader));
+            Assert.True(BotPlay.BotLootTick(bot)!(bot, .03).IsCompletedSuccessfully);
+            Assert.False(ground.AllocatedToOther(botDrop, leader));
+            Assert.True(ground.AllocatedToOther(humanDrop, bot));
+            Assert.Equal(botDrop, Assert.Single(bot.Area.Delta.Take()).Entity);
+        }
+        finally { GameArea.Own(previous); }
+    }
+
+    [Fact]
+    public async Task Invited_body_counts_for_nearby_kills_only_until_it_leaves()
+    {
+        using var runtime = new Runtime();
+        using var wire = new Wire();
+        var area = new InstanceState();
+        var leader = runtime.PlayerOf(area, wire, "Leader", areaId: "1_1_2");
+        leader.Connection.Driven = null;
+        leader.Character.Account = "Leader";
+        var body = runtime.PlayerOf(area, wire, "Visitor", areaId: "1_1_2");
+        leader.Pools = leader.Pools with { Level = 21 };
+        body.Pools = body.Pools with { Level = 11 };
+        foreach (var p in new[] { leader, body })
+        {
+            p.Character.League = "Standard";
+            p.LeagueModule = new(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string>(["Game"]));
+            area.Presence.AddPlayer(p);
+            p.Walk.Teleport(100, 100, 0);
+        }
+        var dir = Directory.CreateTempSubdirectory("bot-party-");
+        var director = new BotDirector(new(PersistenceMode: "persistent"), [], new BotLog(dir.FullName), _ => { }, "");
+        director._bots.Add(new Bot { Name = "Visitor", Account = "Visitor_bot", AccountId = Guid.NewGuid(),
+            CharacterId = Guid.NewGuid(), PeerId = body.Id, Class = GameServer.Core.Accounts.CharacterClass.Witch, Body = body });
+        try
+        {
+            Assert.Equal(BotInvite.Joined, await director.Invite(leader, "Visitor"));
+            Assert.NotEqual(0u, leader.PartyId);
+            Assert.Equal(leader.PartyId, body.PartyId);
+            Assert.Equal(11, Game.EffectivePartyLevel(leader));
+            await PartyRoster.SetPartyOptions(leader, true, 0, 1);
+            Assert.Equal(21, Game.EffectivePartyLevel(leader));
+            body.Pools = body.Pools with { Level = 31 };
+            await PartyRoster.SetPartyOptions(leader, true, 0, 0);
+            BotDirector.SyncPartyOptions(body, leader);
+            Assert.Equal(21, Game.EffectivePartyLevel(body));
+            Assert.Equal(31, body.Pools.Level);
+            foreach (var p in new[] { leader, body })
+            {
+                Assert.Equal(new Game.PartyFactors(1.23, 2, 1.5), Game.PartyFactorsOf(p, (100, 100)));
+                Assert.Equal(Game.PartyFactors.Solo, Game.PartyFactorsOf(p, (400, 400)));
+            }
+            body.PlayerLife = 0;
+            Assert.Equal(Game.PartyFactors.Solo, Game.PartyFactorsOf(leader, (100, 100)));
+            Assert.True(await director.LeaveAny(leader));
+            Assert.Equal(0u, body.PartyId);
+            Assert.Equal(1, body.PartySize);
+        }
+        finally { director.Stop(); dir.Delete(true); }
+    }
+
     [Fact]
     public async Task Followers_clear_the_entrance_remain_calm_and_balance_attacking_with_catching_up()
     {
@@ -163,9 +257,9 @@ public sealed class PartyFollowerTests
             Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
         }
         // peer: a fixed id for a rule that is seeded by it; otherwise the next id of the process.
-        public Player PlayerOf(InstanceState instance, Wire wire, string? character = null, uint? peer = null)
+        public Player PlayerOf(InstanceState instance, Wire wire, string? character = null, uint? peer = null, string areaId = "follower")
         {
-            AreaLayout layout = new(1, "follower", 300, 300, 100, 100, null, []);
+            AreaLayout layout = new(1, areaId, 300, 300, 100, 100, null, []);
             var player = peer is { } id
                 ? new Player(layout, 1, 1) { Instance = instance, Character = { Name = character }, Id = id }
                 : new Player(layout, 1, 1) { Instance = instance, Character = { Name = character } };

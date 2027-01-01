@@ -20,6 +20,7 @@ public static partial class BotPlay
     }
 
     static readonly ConditionalWeakTable<Player, Body> Bodies = new();
+    static readonly ConditionalWeakTable<AreaFrames, Lock> LeaveGates = new();
     public static Body BodyOf(Player player) => Bodies.GetValue(player, _ => new());
 
     /// <summary>A bot's player in its leader's instance: a player the server drives (Program.DriveByServer), which earns its
@@ -40,30 +41,36 @@ public static partial class BotPlay
     }
 
     /// <summary>Ends a bot's player as a connection ends: out of the game and its instance, saved after its last update.</summary>
-    public static void Close(Player player)
+    public static void Close(Player player) => _ = CloseAsync(player);
+
+    internal static async Task CloseAsync(Player player)
     {
         if (player.Closed) return;
         var updates = player.PlayerUpdatesState is PlayerUpdatesState state ? state.Completion : Task.CompletedTask;
         player.Closed = true;
-        Program.GameLogicOrNull?.Closing(player);
+        global::HotReload.Unregister(player);
         Program.InGame.TryRemove(player, out _);
         player.Instance.RemovePlayer(player.Id);
-        // Its updates run in the area's frame, maybe the one calling: they end there, and it is saved after them.
-        _ = Finish();
-
-        async Task Finish()
+        try
         {
-            if (player.Frames.Running)
+            Program.GameLogicOrNull?.Closing(player);
+            try { await updates; }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { Console.WriteLine($"[bots] updates failed for {Program.CharacterName(player)}: {error}"); }
+            // Left mutates shared zones. Run in the area frame. After the last human leaves
+            // Run falls back to the thread pool, so simultaneous bot departures still need a gate.
+            await player.Frames.Run(() =>
             {
-                // Only the removals, not PlayerLeaving: modules would take the bot for a member who left (a Deepwater run fails).
-                try { await player.Frames.Run(() => RemoveObjects(player)); }
-                catch (Exception) { }
-            }
-            player.Frames.Detach(player);
-            try { await updates; } catch (OperationCanceledException) { }
-            Program.GameLogicOrNull?.Save(player, prepared: BodyOf(player).Prepared);
-            Program.GameLogicOrNull?.Left(player);
+                lock (LeaveGates.GetOrCreateValue(player.Frames))
+                {
+                    RemoveObjects(player);
+                    try { Program.GameLogicOrNull?.Save(player, prepared: BodyOf(player).Prepared); }
+                    finally { Program.GameLogicOrNull?.Left(player); }
+                }
+            });
         }
+        catch (Exception error) { Console.WriteLine($"[bots] closing {Program.CharacterName(player)}: {error}"); }
+        finally { player.Frames.Detach(player); }
     }
 
     // The others' clients take a bot's object and its minions away.

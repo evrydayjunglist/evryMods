@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- Reuse the Gateway test fixture and its access to the server and mod internals. -->
+    <AssemblyName>GameServer.Gateway.Tests</AssemblyName>
+    <LocalExileRoot Condition="'$(LocalExileRoot)' == ''">$(MSBuildThisFileDirectory)../../../LocalExile</LocalExileRoot>
+    <ServerRoot>$([System.IO.Path]::GetFullPath('$(LocalExileRoot)'))</ServerRoot>
+    <OutputPath>$(ServerRoot)/logs/playerbots-tests/$(Configuration)/</OutputPath>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <AdditionalProperties>ModReleaseOutput=$(ServerRoot)/logs/playerbots-tests/mod/$(Configuration)/</AdditionalProperties>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <Using Include="Xunit" />
+    <Compile Include="../../mods/playerbots/tests/*.cs" />
+    <Compile Include="$(ServerRoot)/tests/GameServer.Gateway.Tests/TestEnvironment.cs" />
+    <ProjectReference Include="$(ServerRoot)/src/GameServer.Gateway/GameServer.Gateway.csproj" />
+    <ProjectReference Include="$(ServerRoot)/Modules/Core/Game/Game.csproj" />
+    <ProjectReference Include="$(ServerRoot)/Modules/Core/Player/Social/Social.csproj" />
+    <ProjectReference Include="../../mods/playerbots/Server/playerbots.csproj" />
+  </ItemGroup>
+</Project>

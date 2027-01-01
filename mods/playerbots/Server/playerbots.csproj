@@ -7,8 +7,6 @@
     <InternalsVisibleTo Include="GameServer.Gateway.Tests" />
     <!-- The route it reads at run time. -->
     <None Update="story-main.md;story-side.md" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The bots' tests from LocalExile, kept with the mod: they need LocalExile's test project, and are not built here
-         until this repository runs tests. -->
   </ItemGroup>
 
 </Project>

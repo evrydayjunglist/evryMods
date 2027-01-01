@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
@@ -18,6 +19,11 @@ public sealed class PlayerBotsModule : IModule
     {
         (AppContext.GetData(Running) as Action)?.Invoke();
         var settings = module.Settings<BotSettings>();
+        if (!ServerLeagues.Resolve(null, settings.League, LeagueCatalog.Startup).Modules.Contains(module.Manifest.Id))
+        {
+            module.Log($"Player bots paused. Enable the mod in '{settings.League}' or change the League setting to match the enabled league, then restart.");
+            return;
+        }
         var route = BotQuest.Route(module.Folder);
         if (route.Count == 0) { module.Log("bots: no route (story-main.md, story-side.md)"); return; }
         // What it saves. The bots' state of the time it was LocalExile's module is copied here once: without it, a start
@@ -34,6 +40,8 @@ public sealed class PlayerBotsModule : IModule
         AppContext.SetData(Running, (Action)director.Stop);
         module.Lifetime.Own(new StopOnDispose(director.Stop));
         director.Start();
+        GameEvents.SkillCastAt.Add(module.Manifest.Id, BotPlay.ShowFollowerSkill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, BotPlay.BotLootTick);
         // Social owns the shared roster; this module resolves town actors that have no human socket.
         GameEvents.Packet(InstanceSocial.PartyInviteId).Add(module.Manifest.Id, async (player, bytes) =>
             await director.Invite(player, InstanceSocial.ReadPartyInvite(bytes)) != BotInvite.NotFound);
