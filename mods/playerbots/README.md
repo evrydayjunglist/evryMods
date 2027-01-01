@@ -112,8 +112,8 @@ advanced tactical or ascendancy builds remain open.
 ## LocalExile versions
 
 Player Bots 1.4.4 requires the party level scaling option introduced in LocalExile v0.8.0-beta.
-See [mod.json](mod.json) for the supported releases. For v0.7.0-beta through v0.7.3-beta, use
-[Player Bots 1.4.3](https://github.com/evrydayjunglist/evryMods/releases/tag/playerbots-v1.4.3).
-On v0.6.1-beta, use Player Bots 1.3.0.
+See [mod.json](mod.json) for the supported releases. For v0.7.2-beta and v0.7.3-beta, use
+[Player Bots 1.3.1](https://github.com/LocalExile/LocalExile-Mods/releases/tag/playerbots-v1.3.1).
+On older versions, update LocalExile first.
 While a LocalExile still has the Custom module, that module runs and this mod waits
 ("LocalExile has a module of that id").
