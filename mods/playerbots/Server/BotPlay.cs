@@ -134,11 +134,15 @@ public static partial class BotPlay
         if (SkillsFor(player).ActionHash(effect) == GroundSlamWave.Action)
         {
             var stats = SupportedSkill(player, skill).Stats;
-            return GroundSlamWave.Length(SkillRadius(player, stats, spell: false, effect), stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
+            return GroundSlamWave.Length(ControlledSkillRadius(player, stats, spell: false, effect), stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
         }
         if (SkillsFor(player).IsMelee(effect)) return WeaponFor(player).Range;
         if (SkillsFor(player).IsSelfTargeted(effect))
-            return SkillRadius(player, SupportedSkill(player, skill).Stats, SkillsFor(player).IsSpell(effect), effect);
+            return ControlledSkillRadius(player, SupportedSkill(player, skill).Stats, SkillsFor(player).IsSpell(effect), effect);
         return 65;
     }
+
+    // The mod ships one DLL for every supported server. LocalExile v0.8.0-beta lacks the shorter SkillRadius overload of later versions.
+    static int ControlledSkillRadius(Player player, IReadOnlyDictionary<uint, int> stats, bool spell, int effect) =>
+        SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(effect), key => stats.GetValueOrDefault(key)), stats, spell, effect);
 }
