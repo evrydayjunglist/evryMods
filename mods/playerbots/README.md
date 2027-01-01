@@ -100,9 +100,9 @@ allows. `extraBots` says what happens to the others.
 
 ## Whose character it is
 
-The mod only writes to a character or deletes it while it is provably a bot's. A bot account carries a mark in place of its password hash (`PlayerBots:`,
-which no real hash holds). The mod checks the databases before it writes to a bot or brings it into play, and every second
-while it is in play. What the game itself saves for a bot in play can therefore go on for about a second after a change.
+The mod only writes to a character or deletes it while it is provably a bot's. A bot account carries a mark in place of its
+password hash (`PlayerBots:`, which no real hash holds). The mod checks the databases before it writes to a bot or brings it into
+play, and every second while it is in play. What the game itself saves for a bot in play can therefore go on for about a second after a change.
 The bot is left alone, with the reason in the server console and the log, when:
 
 - its account has a password, or the character and the account were not made together;
@@ -118,7 +118,8 @@ be read is still a bot. One whose character or account got another name is not d
 could not be deleted is tried again at every start.
 
 A bot that is left alone keeps its place in `maxBots`, so no new account replaces it, and after a restart the mod looks at it again.
-Only one whose account has a password has no place any more: a new bot comes instead. Bots of a league other than the `league` setting wait without a place, and a start does not report them.
+Only one whose account has a password has no place any more: a new bot comes instead. Bots of a league other than the `league`
+setting wait without a place, and a start does not report them.
 
 To play a bot's character yourself, stop the server, set a password on its account in Waypoint and start again. If the
 password is set while the server runs, the bot leaves about a second later. A login waits until the bot has let go of the
@@ -155,9 +156,9 @@ advanced tactical or ascendancy builds remain open.
 ## LocalExile versions
 
 **Updating from 1.4.4 or earlier:** restart the servers instead of using `/mod_reload`. The old version does not tell the new one
-which bots it is still saving. Bots an earlier version left unused
-because there were more than `maxBots` are deleted at the first start. Set `extraBots` to `keep` first if you want them.
-Going back to 1.4.4 or earlier brings its own deletions back. Set `persistenceMode` to `persistent` first.
+which bots it is still saving. Bots an earlier version left unused because there were more than `maxBots` are deleted at the
+first start. Set `extraBots` to `keep` first if you want them. Going back to 1.4.4 or earlier brings its own deletions back. Set
+`persistenceMode` to `persistent` first.
 
 Player Bots 1.5.0 requires the party level scaling option introduced in LocalExile v0.8.0-beta.
 See [mod.json](mod.json) for the supported releases. For v0.7.2-beta and v0.7.3-beta, use
