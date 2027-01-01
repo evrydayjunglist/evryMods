@@ -11,6 +11,7 @@ public static partial class BotPlay
     // stop ends the wait on the area's frame: a /mod_reload in chat stops the director from that frame.
     public static async Task InitializeControlledPlayer(Player player, Player leader, CancellationToken stop, (int X, int Y)? spawnAt = null)
     {
+        if (player.Closed) return;
         RegisterVitalsAdmission(player);
         PrepareCharacterForArea(player, player.Pools.Level);
         InitializeCharacterVitals(player);
@@ -68,7 +69,8 @@ public static partial class BotPlay
         return moved;
     }
 
-    public static async Task StepControlledPlayer(Player player, Player leader)
+    /// <summary>One step of a bot in a party. <paramref name="ours"/>: whether its character is still the bot's to write.</summary>
+    public static async Task StepControlledPlayer(Player player, Player leader, Func<bool> ours)
     {
         if (player.Closed || leader.Closed || player.LeavingArea || player.Paused || !leader.Connection.PlayerSent) return;
         EnsurePlayerUpdates(player);
@@ -88,6 +90,7 @@ public static partial class BotPlay
         BodyOf(player).NextAction = now + .35;
         if (player.Character.Passives.Count < player.Pools.Level - 1)
         {
+            if (!ours()) return;
             var cls = (GameServer.Core.Accounts.CharacterClass)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
             var nodes = BuildControlledPlayer(cls, player.Pools.Level).Passives!;
             CharacterSaves.SetMainAscendancy(Program.CharacterName(player), player.Character.MainAscendancy, nodes, player.Character.MasteryEffects,

@@ -197,8 +197,8 @@ sealed partial class BotDirector
             {
                 AccountId = s.AccountId, CharacterId = s.CharacterId, Account = _accounts.GetAccount(s.AccountId)?.Name ?? s.Account,
                 Name = character.Name, Class = character.Class,
-                PeerId = unchecked((uint)Interlocked.Increment(ref _nextPeer)), Level = s.Level, QuestIndex = s.QuestIndex, Deaths = s.Deaths,
-                Phase = s.Phase, Town = s.Town ?? "1_1_town", X = s.X, Y = s.Y, TargetX = s.TargetX, TargetY = s.TargetY,
+                PeerId = unchecked((uint)Interlocked.Increment(ref _nextPeer)), Level = s.Level, Deaths = s.Deaths,
+                QuestIndex = Math.Clamp(s.QuestIndex, 0, _route.Count), Phase = Enum.IsDefined(s.Phase) ? s.Phase : BotPhase.Questing, Town = s.Town ?? "1_1_town", X = s.X, Y = s.Y, TargetX = s.TargetX, TargetY = s.TargetY,
                 TargetKind = s.TargetKind, Doing = s.Doing ?? "продолжает", ActivitiesLeft = s.ActivitiesLeft,
                 Until = DateTime.UtcNow.AddSeconds(Math.Max(0, s.SecondsLeft)),
                 Quick = s.Quick, Gear = s.Gear ?? [], GearLevel = s.GearLevel, QuestWaits = s.QuestWaits, BuildUnchecked = true,
@@ -227,7 +227,9 @@ sealed partial class BotDirector
                 (bot.Phase, bot.QuestWaits, bot.Doing) = (BotPhase.Questing, true, "идёт дальше по квестам");
             _log.Write(bot.Account, bot.Name, $"сервер перезапущен: продолжает с того же места — {bot.Doing}");
         }
-        var known = _bots.Select(b => b.AccountId).Concat(_held.Select(b => b.AccountId)).ToHashSet();
+        // An entry that pairs a bot's account with another's character does not stand for that account's own bot.
+        var known = _bots.Select(b => b.AccountId).Concat(_held.Where(b => _accounts.GetCharacter(b.CharacterId)?.AccountId == b.AccountId)
+            .Select(b => b.AccountId)).ToHashSet();
         foreach (var account in _accounts.Accounts().Where(a => IsBot(a) && !known.Contains(a.Id)))
         {
             if (_accounts.CharactersOf(account.Id) is not [var c])
@@ -294,23 +296,23 @@ sealed partial class BotDirector
         if (HasImportedBuild(character.Id)) return "someone imported a build onto it";
         // The databases keep names of English letters apart by themselves.
         if (System.Text.Ascii.IsValid(bot.Name) && System.Text.Ascii.IsValid(account.Name)) return null;
-        return Named(bot.Name, account.Name).Any(n => n != bot.Name && n != account.Name)
+        return Named(bot.Name, account.Name).Any(n => n.Found != n.Name)
             ? "another character's or account's name differs only in letter case" : null;
     }
 
     // The characters, saves and accounts that have these names in any letter case. The databases ignore the case of English letters
     // only, but the server keeps unsaved items, experience and stashes by name and ignores it in every alphabet: two such names share
     // them. A save without a character, as a partial restore leaves it, is someone's too.
-    static List<string> Named(string character, string account) => Saves.Db.Read(() =>
+    static List<(string Name, string Found)> Named(string character, string account) => Saves.Db.Read(() =>
     {
-        List<string> found = [];
+        List<(string, string)> found = [];
         foreach (var (rowsOf, name) in new[] { ("account_characters WHERE", character),
             ("character_saves WHERE deleted_utc IS NULL AND", character), ("accounts WHERE", account) })
         {
             using var command = Saves.Db.Command($"SELECT name FROM {rowsOf} length(name) = $length", ("$length", name.EnumerateRunes().Count()));
             using var rows = command.ExecuteReader();
             while (rows.Read())
-                if (rows.GetString(0) is var other && string.Equals(other, name, StringComparison.OrdinalIgnoreCase)) found.Add(other);
+                if (rows.GetString(0) is var other && string.Equals(other, name, StringComparison.OrdinalIgnoreCase)) found.Add((name, other));
         }
         return found;
     });
@@ -1045,9 +1047,12 @@ sealed partial class BotDirector
         if (current is null) return;
         SyncPartyOptions(current, leader);
         await Program.SetPartySize(current, PartyRoster.Size(bot.Party));
-        // The step writes passives for a level gained in the party, sooner than Step asks again.
-        if (current.Character.Passives.Count < current.Pools.Level - 1 && NotOurs(bot) is { } why) { Hold(bot, why); return; }
-        await BotPlay.StepControlledPlayer(current, leader);
+        await BotPlay.StepControlledPlayer(current, leader, () =>
+        {
+            if (NotOurs(bot) is not { } why) return true;
+            Hold(bot, why);
+            return false;
+        });
         if (bot.Phase != BotPhase.Following || !ReferenceEquals(bot.Body, current)) return;
         var position = current.Walk.Position(current.Frames.Now(current));
         bool levelChanged = bot.Level != current.Pools.Level;

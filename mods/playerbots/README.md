@@ -99,7 +99,7 @@ The bot is left alone, with the reason in the server console and the log, when:
   failed or cannot be read.
 
 A bot listed in `bots.json` keeps its place in `maxBots`, so it is not replaced by a new account. After a restart the mod looks at
-it again. Bots of a league other than the `league` setting wait without a place.
+it again. Bots of a league other than the `league` setting wait without a place, and a start does not report them.
 
 To play a bot's character yourself, stop the server, set a password on its account in Waypoint and start again. If the
 password is set while the server runs, the bot leaves about a second later. A login waits until the bot has let go of the

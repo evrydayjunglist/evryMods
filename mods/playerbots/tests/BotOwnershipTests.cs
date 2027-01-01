@@ -130,6 +130,7 @@ public class BotOwnershipTests
     [InlineData("other character", "not the one the account was made with")]
     [InlineData("letter case", "letter case")]
     [InlineData("account letter case", "letter case")]
+    [InlineData("crossed letter case", "letter case")]
     public void What_is_not_provably_a_bots_is_left_alone(string change, string said)
     {
         foreach (bool whileRunning in new[] { false, true })
@@ -153,6 +154,11 @@ public class BotOwnershipTests
                     case "account letter case":
                         Assert.True(Store.RenameCharacter(bot.CharacterId, "Renamed"));
                         Assert.True(new AccountService(Store).Register("лада_bot", "fictional").Ok);
+                        break;
+                    // The character now has the account's name in another case, and a person's character has the account's exact name.
+                    case "crossed letter case":
+                        Assert.True(Store.RenameCharacter(bot.CharacterId, "лада_bot"));
+                        Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "Лада_bot", CharacterClass.Ranger).Ok);
                         break;
                     case "hardcore": Store.UpdateCharacter(character with { HardcoreDeath = new("Standard", DateTimeOffset.UtcNow, true) }); break;
                 }
@@ -235,6 +241,27 @@ public class BotOwnershipTests
         Assert.True(BotDirector.NameTaken("UNTOUCHED"));
         CharacterSaves.Write("любава", new(new(), Experience: 777));
         Assert.True(BotDirector.NameTaken("Любава"));
+    }
+
+    [Theory]
+    [InlineData("phase")]
+    [InlineData("quest")]
+    [InlineData("character")]
+    public void A_damaged_entry_in_the_state_file_does_not_stop_its_bot(string damage)
+    {
+        using var world = new World();
+        var bot = MakeBot("Example");
+        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { new { bot.AccountId,
+            CharacterId = damage == "character" ? world.Human.Id : bot.CharacterId, bot.Account, bot.Name, bot.Class, bot.Level,
+            QuestIndex = damage == "quest" ? -1 : 0, bot.Town, Phase = damage == "phase" ? 99 : (int)BotPhase.Questing, bot.Gear, bot.GearLevel } }));
+        var director = world.Director();
+        world.Run(director, () =>
+        {
+            var resumed = Assert.Single(director._bots);
+            Assert.Equal(bot.CharacterId, resumed.CharacterId);
+            for (int i = 1; i <= 6; i++) director.Step(resumed, DateTime.UtcNow.AddHours(i), []);
+            Assert.True(resumed.QuestIndex > 0);
+        });
     }
 
     [Fact]
@@ -415,6 +442,14 @@ public class BotOwnershipTests
         return host;
     }
 
+    // The area's time as a step reads it. The server shows a level that was earned before at any moment, so also within a step.
+    sealed class Clock(Action first) : IPlayerUpdateSchedule
+    {
+        Action? _first = first;
+        public double Now(Player player) { Interlocked.Exchange(ref _first, null)?.Invoke(); return 1; }
+        public Task Wait(int ms, CancellationToken stop) => Task.Delay(ms, stop);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -433,9 +468,11 @@ public class BotOwnershipTests
         Assert.Equal(BotInvite.Joined, await director.Invite(host, "Example"));
         director.Step(bot, DateTime.UtcNow, []);
         int had = CharacterSaves.Load("Example")!.Passives!.Count;
-        body.Pools = body.Pools with { Level = had + 2 };
         if (taken) Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
-        await director.StepCombat(bot);
+        var context = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(Game.CombatLifetime!, new Clock(() => body.Pools = body.Pools with { Level = had + 2 }));
+        try { await director.StepCombat(bot); }
+        finally { Game.AreaUpdateContext.Value = context; }
         Assert.Equal(taken ? had : had + 1, CharacterSaves.Load("Example")!.Passives!.Count);
         Assert.Equal(taken, bot.Body is null);
         director.Stop();
@@ -452,12 +489,20 @@ public class BotOwnershipTests
         var director = world.Director();
         director._bots.Add(bot);
         var body = director.OpenBody(bot, host)!;
-        Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
-        Assert.Equal(BotInvite.NotFound, await director.Invite(host, "Example"));
-        Assert.True(await bot.Closing.WaitAsync(TimeSpan.FromSeconds(10)));
-        await BotPlay.InitializeControlledPlayer(body, host, CancellationToken.None, (100, 100));
-        Assert.DoesNotContain(body, Program.InGame.Keys);
-        director.Stop();
+        // A league as Ruthless, where entering an area writes the character's life and mana.
+        ServerLeagues.AddRules("KeepsVitals", () => new() { PersistsVitals = true });
+        body.LeagueModule = new(new League("test", "Standard", false, false), new HashSet<string>(["Game", "KeepsVitals"]));
+        try
+        {
+            Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
+            string rows = World.Rows(bot);
+            Assert.Equal(BotInvite.NotFound, await director.Invite(host, "Example"));
+            Assert.True(await bot.Closing.WaitAsync(TimeSpan.FromSeconds(10)));
+            await BotPlay.InitializeControlledPlayer(body, host, CancellationToken.None, (100, 100));
+            Assert.DoesNotContain(body, Program.InGame.Keys);
+            Assert.Equal(rows, World.Rows(bot));
+        }
+        finally { ServerLeagues.RemoveRules("KeepsVitals"); director.Stop(); }
     }
 
     [Fact]
