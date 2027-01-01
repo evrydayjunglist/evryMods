@@ -26,6 +26,9 @@ A player's level is their own: it is kept with their account and used in every a
 The game has camera zoom points of its own: places where it pulls the view back, as at the Beacon's lighthouse or in
 some boss rooms. The mod adds one more to each area, in a far corner and reaching all of it. No client file is changed.
 
+An area's fog is a layer, and a camera further back looks through more of it. With LECE 1.10.0 or later the fog stays as
+thick as in the game's own view. Without it the mod works the same, but some areas fog over as the view gets wider.
+
 - **The game's own zoom points still work.** The client uses the nearest point that reaches the player, so inside one of
   the game's own the view is the one the game sets there, which can be closer than the mod's level.
 - A few boss scripts clear every zoom point when their scene ends. The wider view is then gone until the next area;
@@ -34,7 +37,7 @@ some boss rooms. The mod adds one more to each area, in a far corner and reachin
   show them standing still, or not at all, until the player comes closer.
 - After `/mod_disable zoom` the view returns to the game's own in the next area.
 
-Works with: 1.3.1 supports LocalExile v0.6.1-beta through v0.10.0-beta (the full list is in `mod.json`). Earlier releases: 1.0.5 worked with v0.6.1-beta, v0.7.0-beta and v0.7.1-beta; 1.0.3 and 1.0.2 work with v0.6.0-beta only (`Player`, `GameEvents.AreaTick`); 1.0.1 worked with LocalExile v0.5.1-beta and v0.5.2-beta (the same code as 1.0.0).
+Works with: 1.4.0 and 1.3.1 support LocalExile v0.6.1-beta through v0.10.0-beta (the full list is in `mod.json`). Earlier releases: 1.0.5 worked with v0.6.1-beta, v0.7.0-beta and v0.7.1-beta; 1.0.3 and 1.0.2 work with v0.6.0-beta only (`Player`, `GameEvents.AreaTick`); 1.0.1 worked with LocalExile v0.5.1-beta and v0.5.2-beta (the same code as 1.0.0).
 
 ## Language
 
