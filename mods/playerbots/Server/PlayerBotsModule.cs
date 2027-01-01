@@ -14,11 +14,24 @@ public sealed class PlayerBotsModule : IModule
     // One director for the process: a hot reload loads this assembly again, and the old one's bots must go first.
     const string Running = "LocalExile.PlayerBots.Stop";
 
+    // The host replaces bad values with defaults. A typo in "keep" must never turn into permission to delete.
+    internal static BotSettings ReadSettings(string folder, string? values, Action<string> log)
+    {
+        var schema = ModSettings.Parse(File.ReadAllText(Path.Combine(folder, ModSettings.FileName)));
+        bool valid = true;
+        var merged = ModSettings.Merge(schema, values, message => { valid = false; log(message); });
+        var settings = ModSettings.Bound<BotSettings>(merged);
+        if (valid) return settings;
+        log("bots: keeping extra bots until the settings are corrected");
+        return settings with { ExtraBots = "keep" };
+    }
+
     /// <inheritdoc/>
     public void Load(IModuleContext module)
     {
         (AppContext.GetData(Running) as Action)?.Invoke();
-        var settings = module.Settings<BotSettings>();
+        string values = Path.Combine(Program.ServerMods.SettingsFolder, module.Manifest.Id + ".json");
+        var settings = ReadSettings(module.Folder, File.Exists(values) ? File.ReadAllText(values) : null, module.Log);
         if (!ServerLeagues.Resolve(null, settings.League, LeagueCatalog.Startup).Modules.Contains(module.Manifest.Id))
         {
             module.Log($"Player bots paused. Enable the mod in '{settings.League}' or change the League setting to match the enabled league, then restart.");

@@ -62,6 +62,9 @@ the server is running, or else at its next start. The bots you have had longest 
 - **Only for now:** set `extraBots` to `keep` before you lower `maxBots`. The extra bots stay in the save, unused, and come back
   first when you raise it.
 
+If the server warns about unreadable or invalid settings, it keeps the extra bots until you correct the file.
+When moving a save, copy `data/mods/playerbots.json` before enabling the mod. Without that file the defaults apply.
+
 Deleting takes the account, the character, its items, its stash and its friend links. Only Waypoint's save backups still have it.
 Right before, the mod checks that it is still a bot (see below). An account you set a password on is yours and stays, and so does a
 bot you renamed.

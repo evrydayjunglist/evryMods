@@ -422,6 +422,16 @@ public class BotDeletionTests
         Assert.Equal("delete", JsonSerializer.Deserialize<BotSettings>("{}")!.ExtraBots);
     }
 
+    [Theory]
+    [InlineData(null, "delete")]
+    [InlineData("""{"maxBots":0}""", "delete")]
+    [InlineData("""{"maxBots":0,"extraBots":"keep"}""", "keep")]
+    [InlineData("""{"maxBots":0,"extraBots":"keepp"}""", "keep")]
+    [InlineData("""{"maxBots":-1}""", "keep")]
+    [InlineData("{", "keep")]
+    public void Only_valid_settings_can_delete_bots(string? values, string expected) =>
+        Assert.Equal(expected, PlayerBotsModule.ReadSettings(AppContext.BaseDirectory, values, _ => { }).ExtraBots);
+
     [Fact]
     public void Kept_bots_come_back_with_their_progress_before_any_new_one_and_can_still_be_deleted()
     {
