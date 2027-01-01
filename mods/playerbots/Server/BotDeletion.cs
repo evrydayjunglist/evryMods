@@ -41,6 +41,9 @@ sealed partial class BotDirector
         return true;
     }
 
+    // An empty marked account can also mean its character moved away. Only resume a deletion the character database committed.
+    static string PendingDeletion(Guid account) => $"playerbots/deleting/{account:N}";
+
     // Why it is left alone, or null once it is gone. Characters and accounts are two files, and SQLite keeps a transaction whole
     // within each of them only. The character goes first: a stop in between leaves an empty bot account, which the next start deletes.
     string? Delete(SavedBot s, Task<bool>? end)
@@ -57,20 +60,20 @@ sealed partial class BotDirector
                 if (Program.InGame.Keys.Any(p => p.Character.Id == character.Id)) return "someone is playing it";
                 DeleteCharacter(character);
                 DeleteBelongings(account);
+                Saves.Db.SetMeta(PendingDeletion(account.Id), account.Name);
                 // Last, so a failure above takes nothing of what it earned.
                 BotPlay.DropUnsaved(character.Name);
                 CharacterEquipmentState.Replaced(character.Name);
             }
-            else if (!IsEmptyBot(account)) return "the account is not an empty bot account";
-            else if (!account.Name.EndsWith("_bot", StringComparison.Ordinal)) return "it was renamed";
-            else if (NameClash("", account.Name) is { } clash) return clash;
-            else DeleteBelongings(account);
             return null;
         });
         return why ?? Saves.Atomically(() =>
         {
-            if (_accounts.GetAccount(s.AccountId) is not { } account || !IsEmptyBot(account)) return "its account changed while it was deleted";
+            if (_accounts.GetAccount(s.AccountId) is not { } account || !IsEmptyBot(account)
+                || Saves.Db.GetMeta(PendingDeletion(account.Id)) != account.Name) return "its account changed while it was deleted";
+            if (NameClash("", account.Name) is { } clash) return clash;
             Execute("DELETE FROM accounts WHERE id = $v", account.Id.ToString());
+            Execute("DELETE FROM meta WHERE key = $v", PendingDeletion(account.Id));
             return null;
         });
     }

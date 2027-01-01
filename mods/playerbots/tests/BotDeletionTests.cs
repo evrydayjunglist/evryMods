@@ -41,11 +41,14 @@ public class BotDeletionTests
     static void List(World world, params Bot[] bots) => File.WriteAllText(world.State, JsonSerializer.Serialize(bots.Select(Entry)));
     static List<CharacterSaves.SavedPlacement> Belongings => BotPlay.BuildControlledPlayer(CharacterClass.Witch, 40).Inventories.Values.First(i => i.Count > 0);
 
-    static void DeleteCharacterOnly(Bot bot)
+    static void InterruptDeletion(World world, Bot bot)
     {
-        CharacterSaves.Write(bot.Name, new([]));
-        Sql($"DELETE FROM character_saves WHERE name = '{bot.Name}'");
-        Store.DeleteCharacter(bot.CharacterId);
+        Sql("CREATE TRIGGER auth.interrupt BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        var director = world.Director(max: 0, extra: "delete");
+        try { world.Run(director, () => DeleteAll(director)); }
+        finally { Sql("DROP TRIGGER auth.interrupt"); }
+        Assert.Null(Store.GetCharacter(bot.CharacterId));
+        Assert.NotNull(Store.GetAccount(bot.AccountId));
     }
 
     // What an account has beside its character: tabs with an item, gold, a guild and a merchant stash, a village and friends.
@@ -293,7 +296,7 @@ public class BotDeletionTests
         using var world = new World();
         var bot = MakeBot("Example");
         FillAccount(world, bot, "Standard");
-        if (when == "empty") DeleteCharacterOnly(bot);
+        if (when == "empty") InterruptDeletion(world, bot);
         List<string>? taken = null;
         void Take() => Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
         var director = world.Director(max: 0, extra: "delete");
@@ -408,14 +411,16 @@ public class BotDeletionTests
         var bot = MakeBot("Example");
         List(world, bot);
         // What a stop between the two files leaves: characters.db is done, auth.db is not.
-        DeleteCharacterOnly(bot);
         Saves.PutStash("Example_bot (Older)", new([], Gold: 1));
+        InterruptDeletion(world, bot);
+        Assert.Null(Saves.LoadStash("Example_bot (Older)"));
+        File.Delete(world.State);
         // A new account has no character yet either.
         var person = new AccountService(Store).Register("Newcomer", "fictional").Value!;
         var director = world.Director(max: max, extra: extra);
         world.Run(director, () => { Assert.Empty(director._bots); DeleteAll(director); });
         Assert.Equal(extra == "keep", Store.GetAccount(bot.AccountId) is not null);
-        Assert.Equal(extra == "keep", Saves.LoadStash("Example_bot (Older)") is not null);
+        Assert.Equal(extra == "keep" ? 1 : 0, World.Count("SELECT count(*) FROM meta WHERE key LIKE 'playerbots/deleting/%'"));
         Assert.Equal(person, Store.GetAccount(person.Id));
     }
 
@@ -426,7 +431,7 @@ public class BotDeletionTests
     {
         using var world = new World();
         var bot = MakeBot("Лада");
-        DeleteCharacterOnly(bot);
+        InterruptDeletion(world, bot);
         // The database keeps these two apart. Without the person's account it is what one left.
         if (personIsThere) AddLegacyAccount(world, "лада_bot");
         foreach (string key in new[] { "лада_bot", "guild:лада_bot (Gone)" }) Saves.PutStash(key, new([], Gold: 50));
@@ -437,14 +442,28 @@ public class BotDeletionTests
         Assert.Equal(personIsThere, Store.GetAccount(bot.AccountId) is not null);
     }
 
+    [Fact]
+    public void An_empty_account_is_not_evidence_of_an_interrupted_deletion()
+    {
+        using var world = new World();
+        var bot = MakeBot("Example");
+        FillAccount(world, bot, "Standard");
+        Store.UpdateCharacter(Store.GetCharacter(bot.CharacterId)! with { AccountId = world.Human.AccountId });
+        var before = Everything();
+        var director = world.Director(max: 0, extra: "delete");
+        world.Run(director, () => DeleteAll(director));
+        Assert.Equal(before, Everything());
+    }
+
     [Theory]
+    [InlineData("Claimed_bot", true)]
     [InlineData("Claimed", true)]
     [InlineData("Example_bot", false)]
     public void An_empty_bot_account_someone_renamed_stays_and_one_in_other_letters_keeps_its_village(string name, bool stays)
     {
         using var world = new World();
         var bot = MakeBot("Example");
-        DeleteCharacterOnly(bot);
+        InterruptDeletion(world, bot);
         Store.UpdateAccount(Store.GetAccount(bot.AccountId)! with { Name = name });
         // What a person's account that is gone left: the village tables do not tell English letter case apart by themselves.
         Sql("INSERT INTO village_towns (account, league) VALUES ('example_BOT', 'Standard')");
