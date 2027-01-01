@@ -726,7 +726,7 @@ sealed partial class BotDirector
             if (bot.Town == EndgameTown && level > LevelsForTown(EndgameTown).Max) bot.QuestIndex = _route.Count;
             if (!KeepsLevel(bot)) bot.Level = LevelForTown(level, bot.Town, _random);
         }
-        if (NeedsBuildOnResume(bot, CharacterSaves.ModuleData(bot.Name, "PlayerBots.BuildVersion"), save?.Experience))
+        if (NeedsBuildOnResume(bot, save?.ModuleData?.GetValueOrDefault("PlayerBots.BuildVersion"), save?.Experience))
         { Dress(bot); SaveProgress(bot); }
         bot.BuildUnchecked = false;
     }
