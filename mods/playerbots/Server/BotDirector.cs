@@ -185,9 +185,17 @@ sealed partial class BotDirector
     void Resume()
     {
         var saved = File.Exists(_statePath) ? JsonSerializer.Deserialize<List<SavedBot>>(File.ReadAllText(_statePath)) ?? [] : [];
-        foreach (var s in saved.DistinctBy(s => s.CharacterId))
+        foreach (var s in saved.DistinctBy(s => (s.AccountId, s.CharacterId)))
         {
             if (_accounts.GetCharacter(s.CharacterId) is not { } character) continue;
+            // Not the character the account was made with (NotOurs), so nobody's bot: it takes no place, and if the account is a
+            // bot's, its own character is recovered below. A bot whose character was moved away is refused like any other.
+            if (character.AccountId != s.AccountId && character.CreatedUtc != _accounts.GetAccount(s.AccountId)?.CreatedUtc)
+            {
+                _log.Write(s.Account, s.Name, "entry in bots.json dropped: its character is on another account");
+                _console($"bots: {s.Name} ({s.Account}): entry in bots.json dropped: its character is on another account");
+                continue;
+            }
             if (_bots.Count + _refused >= _settings.MaxBots || !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase))
             {
                 _held.Add(s);
@@ -198,7 +206,8 @@ sealed partial class BotDirector
                 AccountId = s.AccountId, CharacterId = s.CharacterId, Account = _accounts.GetAccount(s.AccountId)?.Name ?? s.Account,
                 Name = character.Name, Class = character.Class,
                 PeerId = unchecked((uint)Interlocked.Increment(ref _nextPeer)), Level = s.Level, Deaths = s.Deaths,
-                QuestIndex = Math.Clamp(s.QuestIndex, 0, _route.Count), Phase = Enum.IsDefined(s.Phase) ? s.Phase : BotPhase.Questing, Town = s.Town ?? "1_1_town", X = s.X, Y = s.Y, TargetX = s.TargetX, TargetY = s.TargetY,
+                QuestIndex = s.QuestIndex < 0 ? QuestAt(character.LastTown, character.Level) : Math.Min(s.QuestIndex, _route.Count),
+                Phase = Enum.IsDefined(s.Phase) ? s.Phase : BotPhase.Questing, Town = s.Town ?? "1_1_town", X = s.X, Y = s.Y, TargetX = s.TargetX, TargetY = s.TargetY,
                 TargetKind = s.TargetKind, Doing = s.Doing ?? "продолжает", ActivitiesLeft = s.ActivitiesLeft,
                 Until = DateTime.UtcNow.AddSeconds(Math.Max(0, s.SecondsLeft)),
                 Quick = s.Quick, Gear = s.Gear ?? [], GearLevel = s.GearLevel, QuestWaits = s.QuestWaits, BuildUnchecked = true,
@@ -227,9 +236,7 @@ sealed partial class BotDirector
                 (bot.Phase, bot.QuestWaits, bot.Doing) = (BotPhase.Questing, true, "идёт дальше по квестам");
             _log.Write(bot.Account, bot.Name, $"сервер перезапущен: продолжает с того же места — {bot.Doing}");
         }
-        // An entry that pairs a bot's account with another's character does not stand for that account's own bot.
-        var known = _bots.Select(b => b.AccountId).Concat(_held.Where(b => _accounts.GetCharacter(b.CharacterId)?.AccountId == b.AccountId)
-            .Select(b => b.AccountId)).ToHashSet();
+        var known = _bots.Select(b => b.AccountId).Concat(_held.Select(b => b.AccountId)).ToHashSet();
         foreach (var account in _accounts.Accounts().Where(a => IsBot(a) && !known.Contains(a.Id)))
         {
             if (_accounts.CharactersOf(account.Id) is not [var c])
@@ -384,7 +391,7 @@ sealed partial class BotDirector
     }
 
     // Where the route goes on for a character of whom only the town and level are known.
-    int QuestAt(string town, int level) =>
+    int QuestAt(string? town, int level) =>
         town == EndgameTown && level >= 68 ? _route.Count : Math.Max(0, _route.FindIndex(q => q.Town == town));
 
     void SaveState()

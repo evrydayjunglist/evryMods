@@ -185,7 +185,8 @@ public class BotOwnershipTests
                 // and goes on with its quests.
                 world.Run(director, () => Assert.DoesNotContain(director._bots, b => b.CharacterId == bot.CharacterId && b.AccountId == bot.AccountId));
                 if (change != "league") Assert.Contains(world.Said, line => line.Contains(said));
-                Assert.Contains(bot.CharacterId.ToString(), File.ReadAllText(world.State));
+                // An entry with another account's character is gone: the account's own bot takes its place.
+                Assert.Equal(change != "human character", File.ReadAllText(world.State).Contains(bot.CharacterId.ToString()));
             }
             if (change != "human account" || whileRunning) Assert.Equal(rows, World.Rows(bot));
         }
@@ -254,13 +255,74 @@ public class BotOwnershipTests
         File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { new { bot.AccountId,
             CharacterId = damage == "character" ? world.Human.Id : bot.CharacterId, bot.Account, bot.Name, bot.Class, bot.Level,
             QuestIndex = damage == "quest" ? -1 : 0, bot.Town, Phase = damage == "phase" ? 99 : (int)BotPhase.Questing, bot.Gear, bot.GearLevel } }));
+        // The entry takes no place from the bot either, also not at the next restart.
+        foreach (int restart in new[] { 1, 2 })
+        {
+            var director = world.Director(max: 1);
+            world.Run(director, () =>
+            {
+                var resumed = Assert.Single(director._bots);
+                Assert.Equal(bot.CharacterId, resumed.CharacterId);
+                for (int i = 1; i <= 6; i++) director.Step(resumed, DateTime.UtcNow.AddHours(restart * 10 + i), []);
+                Assert.True(resumed.QuestIndex > 0);
+            });
+            Assert.Single(JsonDocument.Parse(File.ReadAllText(world.State)).RootElement.EnumerateArray());
+        }
+    }
+
+    [Fact]
+    public void A_damaged_entry_does_not_hide_the_right_one_of_the_same_character()
+    {
+        using var world = new World();
+        var bot = MakeBot("Example");
+        bot.Deaths = 3;
+        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { Entry(With(bot, world.Human.AccountId, bot.CharacterId, bot.Name)), Entry(bot) }));
+        var director = world.Director();
+        world.Run(director, () => Assert.Equal(3, Assert.Single(director._bots).Deaths));
+    }
+
+    [Fact]
+    public void A_bot_whose_character_was_moved_to_another_account_keeps_its_place_and_progress()
+    {
+        using var world = new World();
+        var bot = MakeBot("Example");
+        bot.Deaths = 3;
+        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { Entry(bot) }));
+        var character = Store.GetCharacter(bot.CharacterId)!;
+        Store.UpdateCharacter(character with { AccountId = world.Human.AccountId });
+        foreach (int _ in new[] { 1, 2 })
+        {
+            var director = world.Director(max: 1);
+            world.Run(director, () =>
+            {
+                director.EnsureTownPopulation([], DateTime.UtcNow.AddDays(1));
+                Assert.Empty(director._bots);
+            });
+        }
+        Store.UpdateCharacter(character);
+        var back = world.Director(max: 1);
+        world.Run(back, () => Assert.Equal((bot.CharacterId, 3), (Assert.Single(back._bots).CharacterId, back._bots[0].Deaths)));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(999)]
+    public void A_damaged_quest_never_sends_a_finished_bot_back_to_the_campaign(int quest)
+    {
+        using var world = new World();
+        // Within Karui Shores' levels, where the town alone does not tell a finished bot from a visitor.
+        var bot = MakeBot("Example", Endgame, 72);
+        bot.QuestIndex = quest;
+        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { Entry(bot) }));
+        var experience = Stored(bot.Name).Experience;
         var director = world.Director();
         world.Run(director, () =>
         {
             var resumed = Assert.Single(director._bots);
-            Assert.Equal(bot.CharacterId, resumed.CharacterId);
-            for (int i = 1; i <= 6; i++) director.Step(resumed, DateTime.UtcNow.AddHours(i), []);
-            Assert.True(resumed.QuestIndex > 0);
+            for (int i = 1; i <= 8; i++) director.Step(resumed, DateTime.UtcNow.AddHours(i * 10), []);
+            Assert.Equal((Route.Count, Endgame), (resumed.QuestIndex, resumed.Town));
+            Assert.True(Stored(bot.Name).Experience >= experience);
+            Assert.Equal(bot.Name, CharacterSaves.ModuleData(bot.Name, "witness"));
         });
     }
 
