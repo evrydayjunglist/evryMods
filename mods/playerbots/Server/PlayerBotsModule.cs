@@ -34,6 +34,8 @@ public sealed class PlayerBotsModule : IModule
         AppContext.SetData(Running, (Action)director.Stop);
         module.Lifetime.Own(new StopOnDispose(director.Stop));
         director.Start();
+        GameEvents.SkillCastAt.Add(module.Manifest.Id, BotPlay.ShowFollowerSkill);
+        GameEvents.AreaTick.Add(module.Manifest.Id, BotPlay.BotLootTick);
         // Social owns the shared roster; this module resolves town actors that have no human socket.
         GameEvents.Packet(InstanceSocial.PartyInviteId).Add(module.Manifest.Id, async (player, bytes) =>
             await director.Invite(player, InstanceSocial.ReadPartyInvite(bytes)) != BotInvite.NotFound);

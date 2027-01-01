@@ -34,11 +34,11 @@ where they were.
 |---|---|---|
 | `maxBots` | 100 | bots at most across the whole server |
 | `townBotsMode` | auto | `auto` (scaled from `maxBots`), `custom` (uses `townBots`), or `organic` (life cycle only, no backfill) |
-| `townBots` | 2 to 5 | visiting bots per town in `custom` mode (lower or boosted, at most 25 and `maxBots`) |
+| `townBots` | 2 to 5 | target visitors per occupied town in `custom` mode, capped at 25 and `maxBots` |
 | `persistenceMode` | cycling | `cycling` (retire after Epilogue) or `persistent` (level 1–100 world, endgame Karui Shores, SQLite recovery, no act warping) |
 | `firstSpawnSeconds` | 60 | how long after the Gateway starts the first bot is created |
 | `spawnIntervalSeconds` | 60 | how often a new bot is created, while there are fewer than the most |
-| `league` | Standard | the league of the bots' characters |
+| `league` | Standard | the league the bots belong to. Enable the mod in this league to see and invite them |
 | `questMinutes` | 2 to 6 | how long a quest takes, out of sight |
 | `townActivities` | 2 to 4 | how many places a staying visit goes to in town |
 | `idleSeconds` | 8 to 75 | how long a bot stands at each place in town |
@@ -52,17 +52,20 @@ where they were.
 - **A visible body in towns and parties.** Whenever a player is in a town, visiting bots materialize there as real
   server-driven players (LocalExile's `Program.DriveByServer`) wearing their equipped gear in town stance, walking
   between stashes and NPCs, and despawning cleanly when they leave. Inviting a town bot promotes that live body straight
-  into a party follower on the ordinary combat pipeline; leaving or kicking walks it to the nearest exit before it
-  despawns.
+  into a party follower. Nearby players see its attacks and casts in both network modes. A living follower near a
+  kill counts towards the party loot bonus. Items reserved for bots become available to players on the next area
+  update. When dismissed, a bot walks to the nearest exit before it despawns.
 - **Gear**: real base items of the game data for its class and level (weapon by class, armour by the class's
   attributes, a belt). Party builds include connected passives and compatible linked gems.
 - **The route**: `story-main.md` (the main story, 52 quests) and `story-side.md` (side quests, 30), act by act, main
   quests first; the order is LocalExile's campaign driver's (`scripts/dev/campaign/order.py`). A quest is simulated out
   of sight for `questMinutes`; the zone, kills, deaths and gear changes are logged.
 - **Town visits**: after a quest, a quick visit (out of its own portal by an NPC, hands the quest in, leaves by portal)
-  or a stay (by the stash and the guild stash, a few things to do). In `auto` or `custom` mode, human-occupied towns are
-  filled to their configured count (in `persistent` mode only while `maxBots` has room or bots of that act are on quests:
-  bots never change act, so once all of them reach endgame the other towns stay empty); in `organic` mode, towns fluctuate naturally from the bots' own quest and map cycles.
+  or a stay (by the stash and the guild stash, a few things to do). In `auto` and `custom` modes, occupied towns get
+  priority for new bots. All towns share one spawn timer. An empty town may have to wait for the next spawn or a
+  quest to finish. Cycling bots can visit another town between quests and resume their route afterwards. Persistent
+  bots stay in their own act, so earlier towns can empty once everyone reaches endgame. In `organic` mode, only
+  the bots' own quest and map cycles determine where they visit.
 - **The end**: in `cycling` mode (default), finishing all 82 quests deletes the character and its account so a new bot
   follows. In `persistent` mode, characters keep their accounts and move into endgame mapping from Karui Shores up to
   level 100, never get warped across acts, keep their main inventory/XP on upgrades, and are automatically recovered
@@ -82,7 +85,17 @@ that cannot be read is left as it is, and the mod does not start.
 | `data/mods/playerbots/logs/status.txt` | every bot, its level, act and what it is doing, rewritten every `statusSeconds` |
 | `data/mods/playerbots/bots.json` | the bots' state for a restart |
 
-`tests/` holds the bots' tests from LocalExile; they need LocalExile's test project and do not run here yet.
+## Testing
+
+Use a separate LocalExile source checkout with its game data prepared and the server stopped.
+The tests use the Gateway's temporary saves and load the checkout's game data. From the evryMods root,
+run the following in PowerShell, replacing the path with the absolute path to that checkout.
+
+```powershell
+dotnet test tests/playerbots -c Release -p:LocalExileRoot="D:\LocalExile"
+```
+
+See [the live checks](tests/TownMovement.md) for movement, combat and party transfers in both network modes.
 
 ## Not done yet
 
@@ -91,6 +104,9 @@ advanced tactical or ascendancy builds remain open.
 
 ## LocalExile versions
 
-Player Bots 1.3.1 supports LocalExile v0.7.0-beta through v0.7.3-beta. On v0.6.1-beta, use Player Bots 1.3.0.
+Player Bots 1.4.4 uses the party and item allocation APIs introduced in LocalExile v0.7.3-beta.
+See [mod.json](mod.json) for the supported releases. For v0.7.0-beta through v0.7.2-beta, use
+[Player Bots 1.4.3](https://github.com/evrydayjunglist/evryMods/releases/tag/playerbots-v1.4.3).
+On v0.6.1-beta, use Player Bots 1.3.0.
 While a LocalExile still has the Custom module, that module runs and this mod waits
 ("LocalExile has a module of that id").

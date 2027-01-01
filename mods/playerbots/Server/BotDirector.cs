@@ -66,6 +66,7 @@ sealed class Bot
     public uint Party;
     /// <summary>Live server-driven Player in a human-observed town or in its leader's instance.</summary>
     public Player? Body;
+    public Task Closing = Task.CompletedTask;
     public (int X, int Y)? WalkOrderedTo;
     public DateTime WalkStartedAt;
 }
@@ -92,6 +93,7 @@ sealed partial class BotDirector
     readonly string _statePath;
     readonly Dictionary<string, int> _townTargets = new(StringComparer.Ordinal);
     readonly int _townCount;
+    DateTime _nextSpawn;
 
     bool IsPersistent => string.Equals(_settings.PersistenceMode, "persistent", StringComparison.OrdinalIgnoreCase);
     string TownMode => _settings.TownBotsMode?.ToLowerInvariant() switch { "custom" => "custom", "organic" => "organic", _ => "auto" };
@@ -100,6 +102,7 @@ sealed partial class BotDirector
     {
         (_settings, _route, _log, _console, _statePath) = (settings, route, log, console, statePath);
         _townCount = Math.Max(1, _route.Select(q => q.Town).Distinct(StringComparer.Ordinal).Count());
+        _nextSpawn = DateTime.UtcNow.AddSeconds(settings.FirstSpawnSeconds);
     }
 
     internal static (int Min, int Max) TownBounds(BotSettings settings, int townCount)
@@ -289,7 +292,6 @@ sealed partial class BotDirector
 
     async Task Run()
     {
-        var nextSpawn = DateTime.UtcNow.AddSeconds(_settings.FirstSpawnSeconds);
         var nextStatus = DateTime.UtcNow;
         _console($"bots: up to {_settings.MaxBots} ({TownMode} towns, {_settings.PersistenceMode}), one every {_settings.SpawnIntervalSeconds} s (first in {_settings.FirstSpawnSeconds} s), route of {_route.Count} quest(s)");
         while (!_stop.IsCancellationRequested)
@@ -297,15 +299,8 @@ sealed partial class BotDirector
             try
             {
                 var now = DateTime.UtcNow;
-                if (now >= nextSpawn)
-                {
-                    nextSpawn = now.AddSeconds(_settings.SpawnIntervalSeconds);
-                    int count;
-                    lock (_bots) count = _bots.Count;
-                    if (count < _settings.MaxBots) Spawn();
-                }
                 var towns = LiveTowns();
-                EnsureTownPopulation(towns);
+                EnsureTownPopulation(towns, now);
                 lock (_bots)
                     foreach (var bot in _bots.ToList())
                     {
@@ -367,11 +362,14 @@ sealed partial class BotDirector
             Level = level, Town = town, QuestIndex = Math.Max(0, _route.FindIndex(q => q.Town == town)),
         };
         Dress(bot);
-        lock (_bots) _bots.Add(bot);
-        _log.Write(bot.Account, bot.Name, $"создан: {cls}, лига {_settings.League}; экипировка: {BotGear.Describe(bot.Gear)}; начинает сюжет на Побережье");
+        lock (_bots)
+        {
+            _bots.Add(bot);
+            if (InTown(bot) >= TownCap(town)) BeginQuest(bot, now.UtcDateTime);
+            else bot.ActivitiesLeft = TownActivities();
+        }
+        _log.Write(bot.Account, bot.Name, $"создан: {cls}, лига {_settings.League}; экипировка: {BotGear.Describe(bot.Gear)}; город {town}");
         _console($"bots: created {bot.Name} ({cls}), {_bots.Count}/{_settings.MaxBots}");
-        bot.Phase = BotPhase.Arriving;
-        bot.ActivitiesLeft = 3;
     }
 
     void Retire(Bot bot)
@@ -422,18 +420,20 @@ sealed partial class BotDirector
             return;
         }
         var quest = _route[bot.QuestIndex];
+        bool townChanged = bot.Town != quest.Town;
         bot.Town = quest.Town;
         int nextLevel = IsPersistent
             ? Math.Max(bot.Level, LevelsForTown(bot.Town).Min)
             : LevelForTown(bot.Level, bot.Town, _random);
         if (nextLevel != bot.Level) { bot.Level = nextLevel; Dress(bot); SaveProgress(bot); }
+        else if (townChanged) SaveProgress(bot);
         bot.Phase = BotPhase.Questing;
         bot.Until = now.AddSeconds(_random.Next(minutes[0] * 60, minutes[1] * 60 + 1));
         bot.Doing = $"квест «{quest.Name}» ({(quest.Side ? "побочный" : "сюжет")}): {quest.Where}";
         _log.Write(bot.Account, bot.Name, $"взял квест {quest.Id} «{quest.Name}», открывает портал: {quest.Where}");
     }
 
-    internal void FinishQuest(Bot bot, DateTime now)
+    internal void FinishQuest(Bot bot, DateTime now, Dictionary<string, List<Player>>? towns = null)
     {
         if (bot.QuestIndex >= _route.Count)
         {
@@ -475,6 +475,16 @@ sealed partial class BotDirector
                 SaveProgress(bot);
             }
         }
+        // Cycling visitors can fill a different town between quests. Keep their route position
+        // so a continuously occupied town cannot reset them to the same quest on every visit.
+        if (!IsPersistent && towns is not null && bot.QuestIndex < _route.Count
+            && !towns.ContainsKey(bot.Town) && TownNeedingVisitor(towns) is { } destination)
+        {
+            bot.Town = destination;
+            int level = LevelForTown(bot.Level, destination, _random);
+            if (level != bot.Level) { bot.Level = level; Dress(bot); }
+            SaveProgress(bot);
+        }
         // Into town to hand the quest in, quickly, or to stay a while by the stash; when the town has no room, go on to the next quest.
         bot.Quick = _random.Next(10) < 7;
         int cap = TownCap(bot.Town);
@@ -485,12 +495,14 @@ sealed partial class BotDirector
             return;
         }
         bot.Phase = BotPhase.Arriving;
-        int[] activities = _settings.TownActivities is [var lo, var hi] ? [lo, hi] : [2, 4];
-        bot.ActivitiesLeft = bot.Quick ? 1 : _random.Next(activities[0], activities[1] + 1);
+        bot.ActivitiesLeft = bot.Quick ? 1 : TownActivities();
         bot.Doing = bot.Quick ? "прилетает в город сдать квест" : "возвращается в город";
     }
 
-    int InTown(Bot bot) => _bots.Count(b => b != bot && b.Town == bot.Town && b.Leader is null && b.Phase != BotPhase.Questing);
+    int TownActivities() => _settings.TownActivities is [var lo, var hi] ? _random.Next(lo, hi + 1) : _random.Next(2, 5);
+
+    int InTown(Bot bot) => _bots.Count(b => b != bot && b.Town == bot.Town && b.Leader is null
+        && b.Phase is not (BotPhase.Questing or BotPhase.Leaving));
 
     // What the out-of-sight quest did, as the log tells it: the zone cleared and its kills (simulated), and new gear when
     // the level has grown enough for better bases (real: shown on the bot's model in town and in parties).
@@ -563,7 +575,7 @@ sealed partial class BotDirector
         if (bot.Phase is BotPhase.Following or BotPhase.Departing) { StepWithLeader(bot, now); return; }
         if (bot.Phase == BotPhase.Questing)
         {
-            if (now >= bot.Until) FinishQuest(bot, now);
+            if (now >= bot.Until) FinishQuest(bot, now, towns);
             return;
         }
         towns.TryGetValue(bot.Town, out var observers);
@@ -708,7 +720,7 @@ sealed partial class BotDirector
     {
         int[] idle = _settings.IdleSeconds is [var lo, var hi] ? [lo, hi] : [8, 75];
         bot.Phase = BotPhase.Idling;
-        bot.Until = now.AddSeconds(bot.Quick ? _random.Next(3, 9) : _random.Next(idle[0], idle[1] + 1));
+        bot.Until = now.AddSeconds(_random.Next(idle[0], idle[1] + 1));
         var quest = bot.QuestIndex > 0 && bot.QuestIndex <= _route.Count ? _route[bot.QuestIndex - 1] : null;
         bot.Doing = bot.TargetKind switch
         {
@@ -722,7 +734,7 @@ sealed partial class BotDirector
     // ---- live human towns & bodies ----
 
     // The towns human players are in now: HasClient ensures town bots never keep an empty town alive for themselves.
-    static Dictionary<string, List<Player>> LiveTowns()
+    Dictionary<string, List<Player>> LiveTowns()
     {
         var towns = new Dictionary<string, List<Player>>(StringComparer.Ordinal);
         foreach (var player in Program.InGame.Keys)
@@ -730,7 +742,8 @@ sealed partial class BotDirector
             if (!player.HasClient || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Instance is null) continue;
             if (!player.Layout.Id.Contains("_town", StringComparison.Ordinal)) continue;
             // A league that does not list the mod has no bots: its players could not invite them.
-            if (!Program.ModulesFor(player).Contains("playerbots")) continue;
+            if (!string.Equals(player.Character.League, _settings.League, StringComparison.OrdinalIgnoreCase)
+                || !Program.ModulesFor(player).Contains("playerbots")) continue;
             (towns.TryGetValue(player.Layout.Id, out var list) ? list : towns[player.Layout.Id] = []).Add(player);
         }
         return towns;
@@ -756,46 +769,31 @@ sealed partial class BotDirector
         return current >= range.Min && current <= range.Max ? current : random.Next(range.Min, range.Max + 1);
     }
 
-    // Populate human-occupied towns up to their configured target in auto/custom modes; organic mode never backfills.
-    internal void EnsureTownPopulation(Dictionary<string, List<Player>> liveTowns)
+    // A town requests the next scheduled spawn. It cannot create extra bots or recall one mid-quest.
+    internal void EnsureTownPopulation(Dictionary<string, List<Player>> liveTowns, DateTime now)
     {
-        if (TownMode == "organic") return;
+        if (now < _nextSpawn) return;
+        lock (_bots) if (_bots.Count >= _settings.MaxBots) return;
+        _nextSpawn = now.AddSeconds(_settings.SpawnIntervalSeconds);
+        Spawn(TownNeedingVisitor(liveTowns));
+    }
+
+    string? TownNeedingVisitor(Dictionary<string, List<Player>> liveTowns)
+    {
+        if (TownMode == "organic") return null;
         foreach (string town in liveTowns.Keys)
         {
             int wanted = _townTargets.TryGetValue(town, out var existingTarget) ? existingTarget : RollTownTarget(town);
             int present;
             lock (_bots) present = _bots.Count(b => b.Town == town && b.Leader is null && b.Phase is not (BotPhase.Questing or BotPhase.Leaving));
-            while (present++ < wanted)
-            {
-                Bot? visitor;
-                lock (_bots) visitor = IsPersistent
-                    ? _bots.FirstOrDefault(b => b.Leader is null && b.Phase == BotPhase.Questing && b.Town == town)
-                    : _bots.Where(b => b.Leader is null && b.Phase == BotPhase.Questing)
-                        .OrderByDescending(b => b.Town == town).FirstOrDefault();
-                if (visitor is null)
-                {
-                    lock (_bots) if (_bots.Count >= _settings.MaxBots) break;
-                    Spawn(town);
-                    // One new character (account, build and body) per town per tick.
-                    break;
-                }
-                else
-                {
-                    if (!IsPersistent && visitor.Town != town)
-                    {
-                        visitor.Town = town; visitor.QuestIndex = Math.Max(0, _route.FindIndex(q => q.Town == town));
-                        visitor.Level = LevelForTown(visitor.Level, town, _random);
-                        Dress(visitor); SaveProgress(visitor);
-                    }
-                    visitor.Phase = BotPhase.Arriving; visitor.ActivitiesLeft = 3;
-                }
-            }
+            if (present < wanted) return town;
         }
+        return null;
     }
 
     static void StopBody(Bot bot)
     {
-        if (bot.Body is { } old) { BotPlay.ClearControlledIntent(old); BotPlay.Close(old); }
+        if (bot.Body is { } old) { BotPlay.ClearControlledIntent(old); bot.Closing = BotPlay.CloseAsync(old); }
         bot.Body = null;
         bot.WalkOrderedTo = null;
     }
@@ -808,6 +806,8 @@ sealed partial class BotDirector
         if (!sameInstance)
         {
             StopBody(bot);
+            await bot.Closing.WaitAsync(_stop.Token);
+            if (bot.Leader is not null || bot.Phase is BotPhase.Questing or BotPhase.Arriving) return;
             var host = observers[0];
             var record = _accounts.GetCharacter(bot.CharacterId);
             if (record is null) return;
@@ -879,10 +879,12 @@ sealed partial class BotDirector
         if (bot.Body is null || bot.Body.Closed || !ReferenceEquals(bot.Body.Instance, leader.Instance))
         {
             StopBody(bot);
+            await bot.Closing.WaitAsync(_stop.Token);
+            if (bot.Phase != BotPhase.Following || leader.Closed || leader.LeavingArea) return;
             var record = _accounts.GetCharacter(bot.CharacterId);
             if (record is null) return;
             var player = BotPlay.Open(record, bot.Account, leader);
-            player.PartySize = PartyRoster.Size(bot.Party);
+            BindParty(player, leader, bot.Party);
             bot.Body = player;
             await BotPlay.InitializeControlledPlayer(player, leader, _stop.Token);
             if (_stop.IsCancellationRequested || bot.Phase != BotPhase.Following || !ReferenceEquals(bot.Leader, leader))
@@ -891,6 +893,7 @@ sealed partial class BotDirector
         }
         var current = bot.Body;
         if (current is null) return;
+        current.PartyAllocationMode = leader.PartyAllocationMode;
         await Program.SetPartySize(current, PartyRoster.Size(bot.Party));
         await BotPlay.StepControlledPlayer(current, leader);
         if (bot.Phase != BotPhase.Following || !ReferenceEquals(bot.Body, current)) return;

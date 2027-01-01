@@ -7,6 +7,45 @@ namespace GameServer.Gateway.Tests;
 
 public class BotResumeLimitTests
 {
+    [Theory]
+    [InlineData("persistent")]
+    [InlineData("cycling")]
+    public void Town_demand_respects_creation_timers_and_does_not_interrupt_a_quest(string mode)
+    {
+        string dir = Directory.CreateTempSubdirectory("bot-town-").FullName;
+        string db = Path.Combine(dir, "test.db");
+        Saves.Open(db);
+        try
+        {
+            const string town = "1_3_town";
+            var director = new BotDirector(new(MaxBots: 2, FirstSpawnSeconds: 10, SpawnIntervalSeconds: 30,
+                TownBotsMode: "custom", TownBots: [2, 2], TownActivities: [7, 7], PersistenceMode: mode,
+                DeathChancePerQuest: 0), [new("Act 3", town, "q1", "Test", "Test", false)],
+                new BotLog(dir), _ => { }, Path.Combine(dir, "bots.json"));
+            Dictionary<string, List<Player>> towns = new() { [town] = [] };
+            var now = DateTime.UtcNow;
+            director.EnsureTownPopulation(towns, now);
+            Assert.Empty(director._bots);
+            now = now.AddSeconds(11);
+            director.EnsureTownPopulation(towns, now);
+            var first = Assert.Single(director._bots);
+            Assert.Equal(town, first.Town);
+            Assert.Equal(7, first.ActivitiesLeft);
+            director.BeginQuest(first, now);
+            var due = first.Until;
+            director.EnsureTownPopulation(towns, now.AddSeconds(29));
+            Assert.Single(director._bots);
+            director.EnsureTownPopulation(towns, now.AddSeconds(30));
+            Assert.Equal(2, director._bots.Count);
+            director.EnsureTownPopulation(towns, now.AddSeconds(60));
+            Assert.Equal(BotPhase.Questing, first.Phase);
+            Assert.Equal(due, first.Until);
+            director.FinishQuest(first, due);
+            Assert.Equal(1, first.QuestIndex);
+        }
+        finally { TestEnvironment.ReleaseSaves(db); Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void Restarting_at_a_zero_limit_preserves_the_character_for_a_later_restart()
     {

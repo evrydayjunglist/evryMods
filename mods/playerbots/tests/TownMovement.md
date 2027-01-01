@@ -6,3 +6,10 @@
 4. Repeat in **Predictive** after logging out and back in. Both modes should show the character leaving the waypoint.
 
 For full coverage, use a character with all campaign waypoints unlocked. Repeat the two open-ground clicks after three visitors have joined the town in each of Acts 1–10 and Karui Shores in the epilogue. Use each act's own waypoint tab: Lioneye's Watch, Sarn Encampment and Highgate each have two distinct campaign instances. Pick a fixed landmark near the waypoint to check visible movement in each town.
+
+## Party combat and transfer
+
+1. In Sarn, invite one visitor with `/botinvite <name>` and another through the party panel. Check that both portraits appear.
+2. Travel to the Coast. Let the bots engage a monster that survives several hits while your character stands still. Watch for repeated swings or casting motions and skill effects before the monster dies.
+3. Check that kills grant party experience. Kick one bot and use `/botleave` for the other. Check both portraits disappear and both bots leave.
+4. Repeat in the other network mode. Check the Gateway log for any cleanup exceptions, including failures in `DropAllZones`.
