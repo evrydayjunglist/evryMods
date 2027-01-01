@@ -47,7 +47,7 @@ public class BotResumeLimitTests
     }
 
     [Fact]
-    public void Restarting_at_a_zero_limit_or_in_another_league_preserves_the_character()
+    public void Restarting_at_a_zero_limit_or_in_another_league_preserves_the_character_while_extra_bots_are_kept()
     {
         string dir = Directory.CreateTempSubdirectory("bot-resume-").FullName;
         string db = Path.Combine(dir, "test.db"), state = Path.Combine(dir, "bots.json");
@@ -60,7 +60,7 @@ public class BotResumeLimitTests
                 Account = "AuditBot_bot", actor.Name, actor.Class, Level = 1, QuestIndex = 0, Deaths = 0 } }));
             foreach (var (limit, league, active) in new[] { (0, "Standard", 0), (1, "Other", 0), (1, "Standard", 1) })
             {
-                var director = new BotDirector(new(MaxBots: limit, League: league), [], new BotLog(dir), _ => { }, state);
+                var director = new BotDirector(new(MaxBots: limit, League: league, ExtraBots: "keep"), [], new BotLog(dir), _ => { }, state);
                 director.Start();
                 try { Assert.Equal(active, director._bots.Count); }
                 finally { director.Stop(); }

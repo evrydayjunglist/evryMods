@@ -11,7 +11,7 @@ namespace GameServer.Modules.PlayerBots;
 sealed record BotSettings(int MaxBots = 100, int SpawnIntervalSeconds = 60, int FirstSpawnSeconds = 60,
     string League = "Standard", int[]? QuestMinutes = null, int[]? TownActivities = null, int[]? IdleSeconds = null,
     double DeathChancePerQuest = 0.15, int StatusSeconds = 10,
-    string TownBotsMode = "auto", int[]? TownBots = null, string PersistenceMode = "cycling");
+    string TownBotsMode = "auto", int[]? TownBots = null, string PersistenceMode = "cycling", string ExtraBots = "delete");
 
 /// <summary>One quest of the bots' guides (story-main.md, story-side.md).</summary>
 sealed record BotQuest(string Act, string Town, string Id, string Name, string Where, bool Side)
@@ -165,7 +165,8 @@ sealed partial class BotDirector
     }
 
     // The bots a restart left: their progress from bots.json, and the marked bot accounts the file does not know recovered
-    // from SQLite. Nothing here deletes: a file that is missing, old or wrong says nothing about whose a character is.
+    // from SQLite. Those over the limit are only set apart here (BotDeletion). A file that is missing, old or wrong says nothing
+    // about whose a character is.
     sealed record SavedBot(Guid AccountId, Guid CharacterId, string Account, string Name, CharacterClass Class, int Level, int QuestIndex, int Deaths,
         BotPhase Phase = BotPhase.Questing, string? Town = null, double X = 0, double Y = 0, double TargetX = 0, double TargetY = 0,
         string? TargetKind = null, string? Doing = null, double SecondsLeft = 0, int ActivitiesLeft = 0,
@@ -196,7 +197,9 @@ sealed partial class BotDirector
                 _console($"bots: {s.Name} ({s.Account}): entry in bots.json dropped: its character is on another account");
                 continue;
             }
-            if (_bots.Count + _refused >= _settings.MaxBots || !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase))
+            bool elsewhere = !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase);
+            if (IsExtra(elsewhere)) { _extra.Add(s); continue; }
+            if (_bots.Count + _refused >= _settings.MaxBots || elsewhere)
             {
                 _held.Add(s);
                 continue;
@@ -236,16 +239,24 @@ sealed partial class BotDirector
                 (bot.Phase, bot.QuestWaits, bot.Doing) = (BotPhase.Questing, true, "идёт дальше по квестам");
             _log.Write(bot.Account, bot.Name, $"сервер перезапущен: продолжает с того же места — {bot.Doing}");
         }
-        var known = _bots.Select(b => b.AccountId).Concat(_held.Select(b => b.AccountId)).ToHashSet();
+        var known = _bots.Select(b => b.AccountId).Concat(_held.Concat(_extra).Select(b => b.AccountId)).ToHashSet();
         foreach (var account in _accounts.Accounts().Where(a => IsBot(a) && !known.Contains(a.Id)))
         {
-            if (_accounts.CharactersOf(account.Id) is not [var c])
+            var characters = _accounts.CharactersOf(account.Id);
+            // What a stop in the middle of a deletion leaves.
+            if (characters.Count == 0 && DeletesExtra)
+            {
+                _extra.Add(new(account.Id, Guid.Empty, account.Name, "-", default, 0, 0, 0));
+                continue;
+            }
+            if (characters is not [var c])
             {
                 _log.Write(account.Name, "-", "left alone: this bot account does not hold just one character");
                 _console($"bots: {account.Name} left alone: this bot account does not hold just one character");
                 continue;
             }
-            if (!string.Equals(c.League, _settings.League, StringComparison.OrdinalIgnoreCase)) continue;
+            bool elsewhere = !string.Equals(c.League, _settings.League, StringComparison.OrdinalIgnoreCase), extra = IsExtra(elsewhere);
+            if (elsewhere && !extra) continue;
             string town = string.IsNullOrWhiteSpace(c.LastTown) ? "1_1_town" : c.LastTown;
             var recovered = new Bot
             {
@@ -254,6 +265,7 @@ sealed partial class BotDirector
                 Level = c.Level, GearLevel = c.Level, Town = town, QuestIndex = QuestAt(town, c.Level),
                 Phase = BotPhase.Questing, QuestWaits = true, Doing = "восстановлен из сохранения", BuildUnchecked = true,
             };
+            if (extra) { _extra.Add(Saved(recovered, DateTime.UtcNow)); continue; }
             if (_closing.TryGetValue(c.Id, out var body)) recovered.Closing = body;
             string? why = NotOurs(recovered);
             if (why is not null || _bots.Count + _refused >= _settings.MaxBots)
@@ -276,6 +288,7 @@ sealed partial class BotDirector
             }
         }
         if (_bots.Count > 0) _console($"bots: resumed {_bots.Count}");
+        if (_extra.Count > 0) _console($"bots: deleting {_extra.Count} over the limit of {_settings.MaxBots}");
     }
 
     // The mark a bot account carries in place of a password hash. A real hash is base64 (AccountService), which never
@@ -287,8 +300,9 @@ sealed partial class BotDirector
     // ---- whose character it is ----
 
     /// <summary>Why a bot's character is not this mod's to write or show, or null when it is. Asked of the databases each
-    /// time and never remembered: a password, a rename, another character or an imported build comes from outside.</summary>
-    string? NotOurs(Bot bot)
+    /// time and never remembered: a password, a rename, another character or an imported build comes from outside. A bot of
+    /// another league, or one that died in Hardcore, is out of play but still a bot to delete.</summary>
+    string? NotOurs(Bot bot, bool deleting = false)
     {
         if (_accounts.GetCharacter(bot.CharacterId) is not { } character) return "the character is gone";
         if (character.AccountId != bot.AccountId) return "the character is on another account";
@@ -298,8 +312,8 @@ sealed partial class BotDirector
         // Spawn makes an account and its one character in the same instant. Any other character got there some other way.
         if (character.CreatedUtc != account.CreatedUtc) return "the character is not the one the account was made with";
         if (!string.Equals(character.Name, bot.Name, StringComparison.Ordinal)) return "the character was renamed";
-        if (!string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase)) return "the character is in another league";
-        if (character.HardcoreDeath is not null) return "the character died in Hardcore";
+        if (!deleting && !string.Equals(character.League, _settings.League, StringComparison.OrdinalIgnoreCase)) return "the character is in another league";
+        if (!deleting && character.HardcoreDeath is not null) return "the character died in Hardcore";
         if (HasImportedBuild(character.Id)) return "someone imported a build onto it";
         // The databases keep names of English letters apart by themselves.
         if (System.Text.Ascii.IsValid(bot.Name) && System.Text.Ascii.IsValid(account.Name)) return null;
@@ -365,10 +379,11 @@ sealed partial class BotDirector
         Report(bot, why);
     }
 
-    void Report(Bot bot, string why)
+    void Report(Bot bot, string why) => Report(bot.Account, bot.Name, why);
+    void Report(string account, string name, string why)
     {
-        _log.Write(bot.Account, bot.Name, $"left alone: {why}");
-        _console($"bots: {bot.Name} ({bot.Account}) left alone: {why}");
+        _log.Write(account, name, $"left alone: {why}");
+        _console($"bots: {name} ({account}) left alone: {why}");
     }
 
     /// <summary>A new body for a bot in its host's instance, or null. It holds its character as a client's connection does
@@ -398,7 +413,7 @@ sealed partial class BotDirector
     {
         List<SavedBot> bots;
         var now = DateTime.UtcNow;
-        lock (_bots) bots = [.. _bots.Select(b => Saved(b, now)), .. _held];
+        lock (_bots) bots = [.. _bots.Select(b => Saved(b, now)), .. _held, .. _extra];
         Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
         File.WriteAllText(_statePath + ".tmp", JsonSerializer.Serialize(bots, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(_statePath + ".tmp", _statePath, overwrite: true);
@@ -463,6 +478,8 @@ sealed partial class BotDirector
                     }
                     catch (OperationCanceledException) when (_stop.IsCancellationRequested) { StopBody(bot); }
                     catch (Exception error) { StopBody(bot); _log.Error(bot.Account, bot.Name, error); }
+                // One each pass, so hundreds of them do not hold up everyone else's saves.
+                DeleteExtra();
                 if (now >= nextStatus)
                 {
                     nextStatus = now.AddSeconds(_settings.StatusSeconds);

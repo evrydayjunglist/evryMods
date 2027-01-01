@@ -7,12 +7,13 @@ namespace GameServer.Gateway.Tests;
 
 using Character = GameServer.Core.Accounts.Character;
 
-/// <summary>Whose character it is: nothing is ever deleted, and nothing that is not provably a bot's is written.</summary>
+/// <summary>Whose character it is: nothing that is not provably a bot's is written, and with the extra bots kept nothing is deleted
+/// (BotDeletionTests has the rest).</summary>
 public class BotOwnershipTests
 {
     const string Endgame = "2_11_endgame_town";
     static readonly List<BotQuest> Route = [new("Act 1", "1_1_town", "q1", "Test", "Test", false), new("Act 3", "1_3_town", "q2", "Test", "Test", false)];
-    static SqliteAccountStore Store => new(Saves.Db);
+    internal static SqliteAccountStore Store => new(Saves.Db);
 
     /// <summary>A bot's account, character and save in the open databases, as Spawn leaves them.</summary>
     internal static Bot MakeBot(string name, string town = "1_1_town", int level = 1, string league = "Standard")
@@ -28,11 +29,11 @@ public class BotOwnershipTests
             PeerId = 1, Town = town, Level = level, GearLevel = level, Gear = ["worn"] };
     }
 
-    static object Entry(Bot b) => new { b.AccountId, b.CharacterId, b.Account, b.Name, b.Class, b.Level, b.QuestIndex, b.Deaths,
+    internal static object Entry(Bot b) => new { b.AccountId, b.CharacterId, b.Account, b.Name, b.Class, b.Level, b.QuestIndex, b.Deaths,
         b.Town, SecondsLeft = 9999, b.Gear, b.GearLevel };
 
     // A change only the server's memory holds, as a party kill leaves it: experience and a gem's.
-    static void EarnUnsaved(string name)
+    internal static void EarnUnsaved(string name)
     {
         CharacterSaves.AddExperience(name, 0, xp => xp + 5);
         Assert.NotEmpty(PlayerInventories.For(name, Program.Items).ChangeSocketedGems((_, gem) => gem with { GemExperience = gem.GemExperience + 7 }));
@@ -41,9 +42,9 @@ public class BotOwnershipTests
     static (uint? Experience, int Gems) Stored(string name) => Saves.LoadCharacter(name) is { } s ? (s.Experience,
         s.Inventories.Values.SelectMany(i => i).SelectMany(i => i.Item.Sockets ?? []).Sum(g => g.Gem?.GemExperience ?? 0)) : default;
     // What the Gateway's timer does, and its shutdown.
-    static void Checkpoint() { CharacterSaves.SaveExperience(); PlayerInventories.SaveAllUnsaved(); Saves.FlushDirty(); }
+    internal static void Checkpoint() { CharacterSaves.SaveExperience(); PlayerInventories.SaveAllUnsaved(); Saves.FlushDirty(); }
 
-    sealed class World : IDisposable
+    internal sealed class World : IDisposable
     {
         readonly string dir = Directory.CreateTempSubdirectory("bot-owner-").FullName;
         readonly PartyFollowerTests.Runtime runtime = new();
@@ -63,8 +64,8 @@ public class BotOwnershipTests
         }
 
         public PartyFollowerTests.Runtime Runtime => runtime;
-        public BotDirector Director(string mode = "cycling", int max = 5, double deaths = 0) => new(new(MaxBots: max, FirstSpawnSeconds: 9999,
-            PersistenceMode: mode, DeathChancePerQuest: deaths, TownBotsMode: "organic"), Route, new BotLog(dir), line => { lock (Said) Said.Add(line); }, State);
+        public BotDirector Director(string mode = "cycling", int max = 5, double deaths = 0, string extra = "keep") => new(new(MaxBots: max, FirstSpawnSeconds: 9999,
+            PersistenceMode: mode, DeathChancePerQuest: deaths, TownBotsMode: "organic", ExtraBots: extra), Route, new BotLog(dir), line => { lock (Said) Said.Add(line); }, State);
 
         // Starts a director and looks at it before its own loop can take a step.
         public void Run(BotDirector director, Action look)
@@ -140,36 +141,13 @@ public class BotOwnershipTests
             // The state file pairs a bot with a person's account or character.
             if (change == "human account") bot = With(bot, world.Human.AccountId, bot.CharacterId, bot.Name);
             if (change == "human character") bot = With(bot, bot.AccountId, world.Human.Id, world.Human.Name);
-            void Happen()
-            {
-                var character = Store.GetCharacter(bot.CharacterId)!;
-                switch (change)
-                {
-                    case "password": Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok); break;
-                    case "sibling": Assert.True(new AccountService(Store).CreateCharacter(bot.AccountId, "Sibling", CharacterClass.Duelist).Ok); break;
-                    case "import": Saves.Db.SetMeta($"character-build-backup/{bot.CharacterId:N}/{Guid.NewGuid():N}", "{}"); break;
-                    case "league": Store.UpdateCharacter(character with { League = "Hardcore" }); break;
-                    case "other character": Store.UpdateCharacter(character with { CreatedUtc = character.CreatedUtc.AddSeconds(1) }); break;
-                    case "letter case": Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "лада", CharacterClass.Ranger).Ok); break;
-                    case "account letter case":
-                        Assert.True(Store.RenameCharacter(bot.CharacterId, "Renamed"));
-                        Assert.True(new AccountService(Store).Register("лада_bot", "fictional").Ok);
-                        break;
-                    // The character now has the account's name in another case, and a person's character has the account's exact name.
-                    case "crossed letter case":
-                        Assert.True(Store.RenameCharacter(bot.CharacterId, "лада_bot"));
-                        Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "Лада_bot", CharacterClass.Ranger).Ok);
-                        break;
-                    case "hardcore": Store.UpdateCharacter(character with { HardcoreDeath = new("Standard", DateTimeOffset.UtcNow, true) }); break;
-                }
-            }
-            if (!whileRunning) Happen();
+            if (!whileRunning) Happen(world, bot, change);
             var director = world.Director();
             string rows = "";
             if (whileRunning)
             {
                 director._bots.Add(bot);
-                Happen();
+                Happen(world, bot, change);
                 rows = World.Rows(bot);
                 // A new town brings a new level and a new build: every write has to refuse.
                 bot.QuestIndex = 1;
@@ -192,7 +170,32 @@ public class BotOwnershipTests
         }
     }
 
-    static Bot With(Bot b, Guid account, Guid character, string name) => new() { AccountId = account, CharacterId = character, Account = b.Account, Name = name,
+    /// <summary>Something that makes a bot not provably the mod's, or out of play.</summary>
+    internal static void Happen(World world, Bot bot, string change)
+    {
+        var character = Store.GetCharacter(bot.CharacterId)!;
+        switch (change)
+        {
+            case "password": Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok); break;
+            case "sibling": Assert.True(new AccountService(Store).CreateCharacter(bot.AccountId, "Sibling", CharacterClass.Duelist).Ok); break;
+            case "import": Saves.Db.SetMeta($"character-build-backup/{bot.CharacterId:N}/{Guid.NewGuid():N}", "{}"); break;
+            case "league": Store.UpdateCharacter(character with { League = "Hardcore" }); break;
+            case "other character": Store.UpdateCharacter(character with { CreatedUtc = character.CreatedUtc.AddSeconds(1) }); break;
+            case "letter case": Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "лада", CharacterClass.Ranger).Ok); break;
+            case "account letter case":
+                Assert.True(Store.RenameCharacter(bot.CharacterId, "Renamed"));
+                Assert.True(new AccountService(Store).Register("лада_bot", "fictional").Ok);
+                break;
+            // The character now has the account's name in another case, and a person's character has the account's exact name.
+            case "crossed letter case":
+                Assert.True(Store.RenameCharacter(bot.CharacterId, "лада_bot"));
+                Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "Лада_bot", CharacterClass.Ranger).Ok);
+                break;
+            case "hardcore": Store.UpdateCharacter(character with { HardcoreDeath = new("Standard", DateTimeOffset.UtcNow, true) }); break;
+        }
+    }
+
+    internal static Bot With(Bot b, Guid account, Guid character, string name) => new() { AccountId = account, CharacterId = character, Account = b.Account, Name = name,
         Class = b.Class, PeerId = 1, Level = b.Level, GearLevel = b.GearLevel, Gear = b.Gear };
 
     [Theory]
