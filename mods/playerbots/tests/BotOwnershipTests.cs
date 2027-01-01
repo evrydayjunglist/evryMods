@@ -181,19 +181,23 @@ public class BotOwnershipTests
             case "import": Saves.Db.SetMeta($"character-build-backup/{bot.CharacterId:N}/{Guid.NewGuid():N}", "{}"); break;
             case "league": Store.UpdateCharacter(character with { League = "Hardcore" }); break;
             case "other character": Store.UpdateCharacter(character with { CreatedUtc = character.CreatedUtc.AddSeconds(1) }); break;
-            case "letter case": Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "лада", CharacterClass.Ranger).Ok); break;
+            // Older saves can contain names that current account creation rejects.
+            case "letter case": Store.AddCharacter(world.Human with { Id = Guid.NewGuid(), Name = "лада" }); break;
             case "account letter case":
                 Assert.True(Store.RenameCharacter(bot.CharacterId, "Renamed"));
-                Assert.True(new AccountService(Store).Register("лада_bot", "fictional").Ok);
+                AddLegacyAccount(world, "лада_bot");
                 break;
             // The character now has the account's name in another case, and a person's character has the account's exact name.
             case "crossed letter case":
                 Assert.True(Store.RenameCharacter(bot.CharacterId, "лада_bot"));
-                Assert.True(new AccountService(Store).CreateCharacter(world.Human.AccountId, "Лада_bot", CharacterClass.Ranger).Ok);
+                Store.AddCharacter(world.Human with { Id = Guid.NewGuid(), Name = "Лада_bot" });
                 break;
             case "hardcore": Store.UpdateCharacter(character with { HardcoreDeath = new("Standard", DateTimeOffset.UtcNow, true) }); break;
         }
     }
+
+    internal static void AddLegacyAccount(World world, string name) =>
+        Store.AddAccount(Store.GetAccount(world.Human.AccountId)! with { Id = Guid.NewGuid(), Name = name });
 
     internal static Bot With(Bot b, Guid account, Guid character, string name) => new() { AccountId = account, CharacterId = character, Account = b.Account, Name = name,
         Class = b.Class, PeerId = 1, Level = b.Level, GearLevel = b.GearLevel, Gear = b.Gear };
