@@ -210,7 +210,7 @@ sealed partial class BotDirector
             if (characters.Count > 1)
             {
                 if (entry is not null) _held.Add(entry);
-                if (IsBot(account) && characters.Any(c => InLeague(c.League)))
+                if (IsBot(account) && characters.Any(c => c.CreatedUtc == account.CreatedUtc && InLeague(c.League)))
                 {
                     if (_bots.Count + _refused < _settings.MaxBots) _refused++;
                     Report(account.Name, entry?.Name ?? "-", "the account has another character");
@@ -249,7 +249,7 @@ sealed partial class BotDirector
                 Quick = s.Quick, Gear = s.Gear ?? [], GearLevel = s.GearLevel, QuestWaits = s.QuestWaits, BuildUnchecked = true,
             };
             if (_closing.TryGetValue(s.CharacterId, out var body)) bot.Closing = body;
-            if (NotOurs(bot) is { } why)
+            if (NotOurs(bot, characters: characters) is { } why)
             {
                 _held.Add(s);
                 _refused += Place(s.AccountId);
@@ -297,13 +297,16 @@ sealed partial class BotDirector
     /// <summary>Why a bot's character is not this mod's to write or show, or null when it is. Asked of the databases each
     /// time and never remembered: a password, a rename, another character or an imported build comes from outside. A bot of
     /// another league, or one that died in Hardcore, is out of play but still a bot to delete.</summary>
-    string? NotOurs(Bot bot, bool deleting = false)
+    string? NotOurs(Bot bot, bool deleting = false, IReadOnlyList<GameServer.Core.Accounts.Character>? characters = null)
     {
-        if (_accounts.GetCharacter(bot.CharacterId) is not { } character) return "the character is gone";
-        if (character.AccountId != bot.AccountId) return "the character is on another account";
         if (_accounts.GetAccount(bot.AccountId) is not { } account) return "the account is gone";
         if (!IsBot(account)) return "the account has a password, so it is a person's now";
-        if (_accounts.CharactersOf(account.Id).Count != 1) return "the account has another character";
+        // Resume has just read this list. Every write reads it again, in the transaction.
+        characters ??= _accounts.CharactersOf(account.Id);
+        if (characters.Count > 1) return "the account has another character";
+        if (characters.Count == 0 || characters[0].Id != bot.CharacterId)
+            return _accounts.GetCharacter(bot.CharacterId) is null ? "the character is gone" : "the character is on another account";
+        var character = characters[0];
         // Spawn makes an account and its one character in the same instant. Any other character got there some other way.
         if (character.CreatedUtc != account.CreatedUtc) return "the character is not the one the account was made with";
         if (character.Name != bot.Name || account.Name != bot.Account) return "the character or account was renamed";

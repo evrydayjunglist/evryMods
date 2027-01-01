@@ -119,13 +119,16 @@ public class BotDeletionTests
     }
 
     [Theory]
-    [InlineData("Gone", 1)]
-    [InlineData("Standard", 2)]
-    public void A_shared_account_takes_one_place_only_in_its_league(string league, int max)
+    [InlineData("Gone", "Gone", 1)]
+    [InlineData("Gone", "Standard", 1)]
+    [InlineData("Standard", "Gone", 2)]
+    [InlineData("Standard", "Standard", 2)]
+    public void A_shared_account_takes_one_place_only_in_its_league(string league, string siblingLeague, int max)
     {
         using var world = new World();
         var first = MakeBot("Alda", league: league);
-        var sibling = Store.GetCharacter(first.CharacterId)! with { Id = Guid.NewGuid(), Name = "Sibling" };
+        var original = Store.GetCharacter(first.CharacterId)!;
+        var sibling = original with { Id = Guid.NewGuid(), Name = "Sibling", League = siblingLeague, CreatedUtc = original.CreatedUtc.AddHours(1) };
         Store.AddCharacter(sibling);
         var second = MakeBot("Bram");
         if (league == "Standard") List(world, first, With(first, first.AccountId, sibling.Id, sibling.Name), second);
