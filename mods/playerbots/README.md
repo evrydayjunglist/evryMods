@@ -78,22 +78,25 @@ options to keep everyone at their own level. Scaling never changes a bot's saved
   place in `maxBots`, so in both modes the towns of Acts 1 to 10 empty once every bot has reached maps.
 
 A restart resumes the bots. Their name, class, level, equipment and town come from the save database, and
-`data/mods/playerbots/bots.json` adds what they were doing and how far their quests are. Bots missing from it, or older in it
-than in the database, get their quest estimated from their town. Going from `persistent` to `cycling` moves a campaign
-bot's level into its town's range. A `bots.json` that cannot be read is left as it is, and the mod does not start.
+`data/mods/playerbots/bots.json` adds what they were doing and how far their quests are. A bot that is missing from it, or has
+another town in it than in the database, gets its quest estimated from its town. Going from `persistent` to `cycling` moves a campaign
+bot's level into its town's range. A `bots.json` that cannot be read is left as it is, and the mod does not start: move
+the file out of that folder and restart. The bots come back from the save database, and none is deleted for want of the file.
 
 ## Whose character it is
 
 The mod never deletes an account or a character. A bot account carries a mark in place of its password hash (`PlayerBots:`,
 which no real hash holds). The mod checks the databases before it writes to a bot or brings it into play, and every second
-while it is in play. The bot is left alone, with the reason in the server console and the log, when:
+while it is in play. What the game itself saves for a bot in play can therefore go on for about a second after a change.
+The bot is left alone, with the reason in the server console and the log, when:
 
 - its account has a password, or the character and the account were not made together;
 - there is another character on its account;
 - someone imported a build onto it, moved it to another league, or it died in Hardcore;
 - its name and someone else's differ only in letter case. The database allows that for names in other alphabets, but
   the server would mix up their items;
-- someone is playing it, or its save failed or cannot be read.
+- it was renamed while the server runs (it comes back under the new name after a restart), someone is playing it, or its save
+  failed or cannot be read.
 
 A bot listed in `bots.json` keeps its place in `maxBots`, so it is not replaced by a new account. After a restart the mod looks at
 it again. Bots of a league other than the `league` setting wait without a place.

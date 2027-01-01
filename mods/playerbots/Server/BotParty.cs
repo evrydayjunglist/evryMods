@@ -26,6 +26,8 @@ sealed partial class BotDirector
         uint party;
         lock (_bots)
         {
+            // An invite that waited here for a reload: the bots are the next director's now.
+            if (_stop.IsCancellationRequested) return BotInvite.NotFound;
             bot = _bots.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase)
                 && b.Leader is null && b.BodySaved && !b.BuildUnchecked
                 // Visible to this player in the same instance, or standing in the same town (a module reload clears Body

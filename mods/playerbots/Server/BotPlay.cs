@@ -24,6 +24,8 @@ public static partial class BotPlay
         player.Connection.PlayerSent = player.Connection.PlayerObjectCreated = true;
         Program.InGame[player] = 0;
         global::HotReload.Register(player);
+        // Closed meanwhile (a refused invite, a login): its end may have been through here before it was registered.
+        if (player.Closed) { Program.InGame.TryRemove(player, out _); global::HotReload.Unregister(player); return; }
         Task Join() => JoinArea(player);
         if (player.Frames.Running) await player.Frames.Run(Join).WaitAsync(stop);
         else await Join();

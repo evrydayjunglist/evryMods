@@ -89,7 +89,7 @@ public static partial class BotPlay
 
     // The server's timer saves what a character earned by its name, later: what a refused body earned must not reach the save
     // that way. Once a person is in the game under that name, the experience and items kept for it are theirs.
-    static void DropUnsaved(string name)
+    internal static void DropUnsaved(string name)
     {
         if (Program.InGame.Keys.Any(p => p.HasClient && string.Equals(Program.CharacterName(p), name, StringComparison.OrdinalIgnoreCase))) return;
         CharacterSaves.ForgetExperience(name);

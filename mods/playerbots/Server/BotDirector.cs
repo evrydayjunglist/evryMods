@@ -219,12 +219,12 @@ sealed partial class BotDirector
                     && !c.Closed && !c.LeavingArea && Program.CharacterName(c) == s.LeaderName) : null;
                 if (leader is not null && s.Party != 0)
                     (bot.Leader, bot.LeaderName, bot.Party) = (leader, s.LeaderName, s.Party);
-                else (bot.Phase, bot.Until, bot.Doing) = (BotPhase.Questing, DateTime.UtcNow, "идёт дальше по квестам");
+                else (bot.Phase, bot.QuestWaits, bot.Doing) = (BotPhase.Questing, true, "идёт дальше по квестам");
             }
             _bots.Add(bot);
             // A bot an earlier version left waiting for room in a town goes on with its quests.
             if (bot.Doing.StartsWith("ждёт", StringComparison.Ordinal))
-                (bot.Phase, bot.Until, bot.Doing) = (BotPhase.Questing, DateTime.UtcNow, "идёт дальше по квестам");
+                (bot.Phase, bot.QuestWaits, bot.Doing) = (BotPhase.Questing, true, "идёт дальше по квестам");
             _log.Write(bot.Account, bot.Name, $"сервер перезапущен: продолжает с того же места — {bot.Doing}");
         }
         var known = _bots.Select(b => b.AccountId).Concat(_held.Select(b => b.AccountId)).ToHashSet();
@@ -293,20 +293,24 @@ sealed partial class BotDirector
         if (character.HardcoreDeath is not null) return "the character died in Hardcore";
         if (HasImportedBuild(character.Id)) return "someone imported a build onto it";
         // The databases keep names of English letters apart by themselves.
-        return !System.Text.Ascii.IsValid(bot.Name) && Namesakes(bot.Name, account.Name) > 2
+        if (System.Text.Ascii.IsValid(bot.Name) && System.Text.Ascii.IsValid(account.Name)) return null;
+        return Named(bot.Name, account.Name).Any(n => n != bot.Name && n != account.Name)
             ? "another character's or account's name differs only in letter case" : null;
     }
 
-    // How many characters and accounts have these names in any letter case. The databases ignore the case of English letters only,
-    // but the server keeps unsaved items, experience and stashes by name and ignores it in every alphabet: two such names share them.
-    static int Namesakes(string character, string account) => Saves.Db.Read(() =>
+    // The characters, saves and accounts that have these names in any letter case. The databases ignore the case of English letters
+    // only, but the server keeps unsaved items, experience and stashes by name and ignores it in every alphabet: two such names share
+    // them. A save without a character, as a partial restore leaves it, is someone's too.
+    static List<string> Named(string character, string account) => Saves.Db.Read(() =>
     {
-        int found = 0;
-        foreach (var (table, name) in new[] { ("account_characters", character), ("accounts", account) })
+        List<string> found = [];
+        foreach (var (rowsOf, name) in new[] { ("account_characters WHERE", character),
+            ("character_saves WHERE deleted_utc IS NULL AND", character), ("accounts WHERE", account) })
         {
-            using var command = Saves.Db.Command($"SELECT name FROM {table} WHERE length(name) = $length", ("$length", name.EnumerateRunes().Count()));
+            using var command = Saves.Db.Command($"SELECT name FROM {rowsOf} length(name) = $length", ("$length", name.EnumerateRunes().Count()));
             using var rows = command.ExecuteReader();
-            while (rows.Read()) if (string.Equals(rows.GetString(0), name, StringComparison.OrdinalIgnoreCase)) found++;
+            while (rows.Read())
+                if (rows.GetString(0) is var other && string.Equals(other, name, StringComparison.OrdinalIgnoreCase)) found.Add(other);
         }
         return found;
     });
@@ -340,7 +344,10 @@ sealed partial class BotDirector
     {
         lock (_bots)
         {
+            bool live = bot.Body is not null;
             StopBody(bot);
+            // At once, not only when its area's frame gets to the body's end: the server's timer does not wait for that.
+            if (live) BotPlay.DropUnsaved(bot.Name);
             if (!_bots.Remove(bot)) return;
             _held.Add(Saved(bot, DateTime.UtcNow));
             _refused++;
@@ -465,8 +472,7 @@ sealed partial class BotDirector
 
     // ---- accounts and characters ----
 
-    // A save without a character, as a partial restore leaves it, is someone's too.
-    internal static bool NameTaken(string name) => Namesakes(name, name + "_bot") != 0 || CharacterSaves.Load(name) is not null;
+    internal static bool NameTaken(string name) => Named(name, name + "_bot").Count != 0;
 
     void Spawn(string? town = null)
     {
@@ -674,7 +680,7 @@ sealed partial class BotDirector
         int level = Math.Clamp(character.Level, 1, 100);
         // The levels it gained in a party since its last quest are in its experience only.
         while (level < 100 && save?.Experience >= CharacterStats.ExperienceFor(level + 1)) level++;
-        if (bot.Level != level) (bot.Level, bot.GearLevel) = (level, level);
+        (bot.Level, bot.GearLevel) = (level, level);
         if (save is not null) bot.Gear = GearOf(save.Inventories);
         if (bot.Leader is null)
         {
@@ -684,6 +690,8 @@ sealed partial class BotDirector
                 if (!InEndgame(bot) || level < 68) bot.QuestIndex = QuestAt(character.LastTown, level);
                 (bot.Town, bot.Phase, bot.QuestWaits) = (character.LastTown, BotPhase.Questing, true);
             }
+            // A campaign bot only visits Karui Shores, within that town's levels.
+            if (bot.Town == EndgameTown && level > LevelsForTown(EndgameTown).Max) bot.QuestIndex = _route.Count;
             if (!KeepsLevel(bot)) bot.Level = LevelForTown(level, bot.Town, _random);
         }
         if (NeedsBuildOnResume(bot, CharacterSaves.ModuleData(bot.Name, "PlayerBots.BuildVersion"), save?.Experience))
@@ -1016,7 +1024,7 @@ sealed partial class BotDirector
         }
     }
 
-    async Task StepCombat(Bot bot)
+    internal async Task StepCombat(Bot bot)
     {
         var leader = bot.Leader;
         if (_stop.IsCancellationRequested || bot.Phase != BotPhase.Following || leader is not { Closed: false, Connection.PlayerSent: true }
@@ -1037,6 +1045,8 @@ sealed partial class BotDirector
         if (current is null) return;
         SyncPartyOptions(current, leader);
         await Program.SetPartySize(current, PartyRoster.Size(bot.Party));
+        // The step writes passives for a level gained in the party, sooner than Step asks again.
+        if (current.Character.Passives.Count < current.Pools.Level - 1 && NotOurs(bot) is { } why) { Hold(bot, why); return; }
         await BotPlay.StepControlledPlayer(current, leader);
         if (bot.Phase != BotPhase.Following || !ReferenceEquals(bot.Body, current)) return;
         var position = current.Walk.Position(current.Frames.Now(current));
