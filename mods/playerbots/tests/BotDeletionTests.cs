@@ -315,6 +315,16 @@ public class BotDeletionTests
         });
     }
 
+    [Fact]
+    public void An_unlisted_bot_account_with_two_characters_still_takes_a_place()
+    {
+        using var world = new World();
+        Happen(world, MakeBot("Alda"), "sibling");
+        MakeBot("Bram");
+        var director = world.Director(max: 1);
+        world.Run(director, () => Assert.Empty(director._bots));
+    }
+
     [Theory]
     [InlineData("disk")]
     [InlineData("unknown table")]
