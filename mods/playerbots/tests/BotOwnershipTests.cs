@@ -553,8 +553,10 @@ public class BotOwnershipTests
         Assert.True(await bot.Closing.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
-    [Fact]
-    public async Task A_body_refused_while_it_enters_the_area_does_not_stay_in_the_game()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_body_refused_while_it_enters_the_area_does_not_stay_in_the_game(bool rename)
     {
         using var world = new World();
         using var wire = new PartyFollowerTests.Wire();
@@ -568,7 +570,8 @@ public class BotOwnershipTests
         body.LeagueModule = new(new League("test", "Standard", false, false), new HashSet<string>(["Game", "KeepsVitals"]));
         try
         {
-            Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
+            if (rename) Store.UpdateAccount(Store.GetAccount(bot.AccountId)! with { Name = "Renamed" });
+            else Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
             string rows = World.Rows(bot);
             Assert.Equal(BotInvite.NotFound, await director.Invite(host, "Example"));
             Assert.True(await bot.Closing.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -633,6 +636,37 @@ public class BotOwnershipTests
             if (!ours) { Assert.Equal(had, Stored("Example")); Checkpoint(); }
             Assert.Equal(had.Experience + 5, Stored("Example").Experience);
             Assert.True(Stored("Example").Gems > had.Gems);
+        }
+    }
+
+    [Fact]
+    public async Task A_login_during_a_delayed_close_discards_unsaved_bot_progress_before_the_checkpoint()
+    {
+        using var world = new World();
+        using var wire = new PartyFollowerTests.Wire();
+        var host = Person(world, wire);
+        var bot = MakeBot("Example");
+        var director = world.Director();
+        director._bots.Add(bot);
+        var body = director.OpenBody(bot, host)!;
+        var updates = new TaskCompletionSource();
+        body.PlayerUpdatesState = new PlayerUpdatesState(null!, null!) { Completion = updates.Task };
+        try
+        {
+            EarnUnsaved(bot.Name);
+            Assert.True(new AccountService(Store).SetPassword(bot.Account, "fictional").Ok);
+            string before = World.Rows(bot);
+            body.Closed = true;
+            director.BeginQuest(bot, DateTime.UtcNow);
+            director.Step(bot, DateTime.UtcNow.AddSeconds(2), []);
+            Checkpoint();
+            Assert.Equal(before, World.Rows(bot));
+        }
+        finally
+        {
+            updates.SetResult();
+            director.Stop();
+            await bot.Closing.WaitAsync(TimeSpan.FromSeconds(10));
         }
     }
 

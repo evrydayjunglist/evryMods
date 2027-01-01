@@ -69,8 +69,8 @@ public static partial class BotPlay
         return moved;
     }
 
-    /// <summary>One step of a bot in a party. <paramref name="ours"/>: whether its character is still the bot's to write.</summary>
-    public static async Task StepControlledPlayer(Player player, Player leader, Func<bool> ours)
+    /// <summary>One step of a bot in a party. The director checks ownership in the transaction that writes the passives.</summary>
+    public static async Task StepControlledPlayer(Player player, Player leader, Func<Action, bool> tryWrite)
     {
         if (player.Closed || leader.Closed || player.LeavingArea || player.Paused || !leader.Connection.PlayerSent) return;
         EnsurePlayerUpdates(player);
@@ -90,11 +90,10 @@ public static partial class BotPlay
         BodyOf(player).NextAction = now + .35;
         if (player.Character.Passives.Count < player.Pools.Level - 1)
         {
-            if (!ours()) return;
             var cls = (GameServer.Core.Accounts.CharacterClass)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
             var nodes = BuildControlledPlayer(cls, player.Pools.Level).Passives!;
-            CharacterSaves.SetMainAscendancy(Program.CharacterName(player), player.Character.MainAscendancy, nodes, player.Character.MasteryEffects,
-                expected: player.Character.SavedPassiveProgress);
+            if (!tryWrite(() => CharacterSaves.SetMainAscendancy(Program.CharacterName(player), player.Character.MainAscendancy, nodes,
+                player.Character.MasteryEffects, expected: player.Character.SavedPassiveProgress))) return;
             player.Character.Passives = [.. nodes];
             player.Character.SavedPassiveProgress = CharacterSaves.PassiveProgressSnapshot.From(CharacterSaves.Load(Program.CharacterName(player))!);
             player.Pools = PoolsFor(player, player.Pools.Level);

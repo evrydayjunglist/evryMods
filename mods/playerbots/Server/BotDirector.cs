@@ -306,7 +306,7 @@ sealed partial class BotDirector
         if (_accounts.CharactersOf(account.Id).Count != 1) return "the account has another character";
         // Spawn makes an account and its one character in the same instant. Any other character got there some other way.
         if (character.CreatedUtc != account.CreatedUtc) return "the character is not the one the account was made with";
-        if (!string.Equals(character.Name, bot.Name, StringComparison.Ordinal)) return "the character was renamed";
+        if (character.Name != bot.Name || account.Name != bot.Account) return "the character or account was renamed";
         if (!deleting && !InLeague(character.League)) return "the character is in another league";
         if (!deleting && character.HardcoreDeath is not null) return "the character died in Hardcore";
         // Every version made the two names this way. Whoever gave one another name has plans for it.
@@ -350,15 +350,19 @@ sealed partial class BotDirector
     /// more is taken out of play, and what wanted to write it ends there.</summary>
     void Change(Bot bot, Action<GameServer.Core.Accounts.Character> write)
     {
+        if (TryChange(bot, write) is { } why) throw new InvalidOperationException($"not written: {why}");
+    }
+
+    string? TryChange(Bot bot, Action<GameServer.Core.Accounts.Character> write)
+    {
         string? why = Saves.Atomically(() =>
         {
             string? refused = NotOurs(bot);
             if (refused is null) write(_accounts.GetCharacter(bot.CharacterId)!);
             return refused;
         });
-        if (why is null) return;
-        Hold(bot, why);
-        throw new InvalidOperationException($"not written: {why}");
+        if (why is not null) Hold(bot, why);
+        return why;
     }
 
     // Out of play with its record kept, until a restart finds it ours again. Nothing of it is changed or deleted.
@@ -366,7 +370,7 @@ sealed partial class BotDirector
     {
         lock (_bots)
         {
-            bool live = bot.Body is not null;
+            bool live = bot.Body is not null || !bot.Closing.IsCompleted;
             StopBody(bot);
             // At once, not only when its area's frame gets to the body's end: the server's timer does not wait for that.
             if (live) BotPlay.DropUnsaved(bot.Name);
@@ -735,7 +739,7 @@ sealed partial class BotDirector
     {
         if (bot.Closing.IsCompleted && !bot.BodySaved)
         { Hold(bot, "its last save failed, so it waits for a restart"); return; }
-        if (bot.Body is not null && now >= bot.NextOwnerCheck)
+        if ((bot.Body is not null || !bot.Closing.IsCompleted) && now >= bot.NextOwnerCheck)
         {
             bot.NextOwnerCheck = now.AddSeconds(1);
             if (NotOurs(bot) is { } why) { Hold(bot, why); return; }
@@ -1070,12 +1074,7 @@ sealed partial class BotDirector
         if (current is null) return;
         SyncPartyOptions(current, leader);
         await Program.SetPartySize(current, PartyRoster.Size(bot.Party));
-        await BotPlay.StepControlledPlayer(current, leader, () =>
-        {
-            if (NotOurs(bot) is not { } why) return true;
-            Hold(bot, why);
-            return false;
-        });
+        await BotPlay.StepControlledPlayer(current, leader, write => TryChange(bot, _ => write()) is null);
         if (bot.Phase != BotPhase.Following || !ReferenceEquals(bot.Body, current)) return;
         var position = current.Walk.Position(current.Frames.Now(current));
         bool levelChanged = bot.Level != current.Pools.Level;

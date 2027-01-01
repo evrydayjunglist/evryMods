@@ -35,7 +35,8 @@ internal static class ControlledPlayerBuildChecks
             Assert.Equal(new[] { "Herald of Ice", "Herald of Thunder", "Fireball" }, gems.Select(g => g.Name));
             Assert.All(gems, g => Assert.True(SkillHitPlan.ForSkill(Program.Skills, g.Effect, g.Level, g.Quality).CanHit));
             instance.World.Area.Monsters[0x08000000] = new("follower target", new(110, 100, 0), 0, 0, 1000) { Hostile = true };
-            await BotPlay.StepControlledPlayer(bot, leader, () => true);
+            static bool Write(Action write) { write(); return true; }
+            await BotPlay.StepControlledPlayer(bot, leader, Write);
             Assert.Equal(gems[2].Id, Assert.Single(selected));
 
             // With only reactive reservation hits equipped, automatic combat leaves their toggles alone.
@@ -43,7 +44,7 @@ internal static class ControlledPlayerBuildChecks
             BotPlay.BodyOf(bot).NextAction = 0;
             var equipped = items.Items(PlayerInventories.Weapon1).Single();
             items.Change(PlayerInventories.Weapon1, equipped.Id, item => item with { Sockets = [.. item.Sockets.Take(2)] });
-            await BotPlay.StepControlledPlayer(bot, leader, () => true);
+            await BotPlay.StepControlledPlayer(bot, leader, Write);
             Assert.Empty(selected);
         }
         finally
