@@ -47,7 +47,7 @@ public class BotResumeLimitTests
     }
 
     [Fact]
-    public void Restarting_at_a_zero_limit_or_in_another_league_preserves_the_character()
+    public void Restarting_at_a_zero_limit_or_in_another_league_preserves_the_character_while_extra_bots_are_kept()
     {
         string dir = Directory.CreateTempSubdirectory("bot-resume-").FullName;
         string db = Path.Combine(dir, "test.db"), state = Path.Combine(dir, "bots.json");
@@ -55,14 +55,12 @@ public class BotResumeLimitTests
         try
         {
             var store = new SqliteAccountStore(Saves.Db);
-            var account = new Account(Guid.NewGuid(), "AuditBot", "PlayerBots:test", "", DateTimeOffset.UtcNow);
-            store.AddAccount(account);
-            var actor = new AccountService(store).CreateCharacter(account.Id, "AuditBot", CharacterClass.Ranger).Value!;
-            File.WriteAllText(state, JsonSerializer.Serialize(new[] { new { AccountId = account.Id, CharacterId = actor.Id,
-                Account = account.Name, actor.Name, actor.Class, Level = 1, QuestIndex = 0, Deaths = 0 } }));
+            var actor = store.GetCharacter(BotOwnershipTests.MakeBot("AuditBot").CharacterId)!;
+            File.WriteAllText(state, JsonSerializer.Serialize(new[] { new { actor.AccountId, CharacterId = actor.Id,
+                Account = "AuditBot_bot", actor.Name, actor.Class, Level = 1, QuestIndex = 0, Deaths = 0 } }));
             foreach (var (limit, league, active) in new[] { (0, "Standard", 0), (1, "Other", 0), (1, "Standard", 1) })
             {
-                var director = new BotDirector(new(MaxBots: limit, League: league), [], new BotLog(dir), _ => { }, state);
+                var director = new BotDirector(new(MaxBots: limit, League: league, ExtraBots: "keep"), [], new BotLog(dir), _ => { }, state);
                 director.Start();
                 try { Assert.Equal(active, director._bots.Count); }
                 finally { director.Stop(); }
@@ -99,11 +97,7 @@ public class BotResumeLimitTests
             var director = new BotDirector(new(PersistenceMode: "persistent", DeathChancePerQuest: 0), route, new BotLog(dir), _ => { }, state);
             foreach (var (from, to) in new[] { (1, 3), (40, 40) })
             {
-                var bot = new Bot
-                {
-                    AccountId = Guid.NewGuid(), CharacterId = Guid.NewGuid(), Account = "Levels_bot", Name = "BotLevels" + Guid.NewGuid().ToString("N"),
-                    Class = CharacterClass.Witch, PeerId = 1, Town = "1_1_town", Level = from, GearLevel = from,
-                };
+                var bot = BotOwnershipTests.MakeBot("Levels" + from, level: from);
                 for (int i = 0; i < 10; i++) director.FinishQuest(bot, DateTime.UtcNow);
                 Assert.Equal(10, bot.QuestIndex);
                 Assert.Equal(to, bot.Level);
@@ -138,10 +132,7 @@ public class BotResumeLimitTests
         try
         {
             var store = new SqliteAccountStore(Saves.Db);
-            var account = new Account(Guid.NewGuid(), "EndgameExile_bot", "PlayerBots:persist", "", DateTimeOffset.UtcNow);
-            store.AddAccount(account);
-            var actor = new AccountService(store).CreateCharacter(account.Id, "EndgameExile", CharacterClass.Witch).Value!;
-            store.UpdateCharacter(actor with { Level = 72, LastTown = "2_11_endgame_town" });
+            var actor = store.GetCharacter(BotOwnershipTests.MakeBot("EndgameExile", "2_11_endgame_town", 72).CharacterId)!;
 
             var director = new BotDirector(new(MaxBots: 5, PersistenceMode: "persistent"), [], new BotLog(dir), _ => { }, state);
             director.Start();

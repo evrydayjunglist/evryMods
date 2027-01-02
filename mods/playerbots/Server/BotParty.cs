@@ -26,26 +26,20 @@ sealed partial class BotDirector
         uint party;
         lock (_bots)
         {
+            // An invite that waited here for a reload: the bots are the next director's now.
+            if (_stop.IsCancellationRequested) return BotInvite.NotFound;
             bot = _bots.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase)
-                && b.Leader is null
+                && b.Leader is null && b.BodySaved && !b.BuildUnchecked
                 // Visible to this player in the same instance, or standing in the same town (a module reload clears Body
                 // until the next tick; BeginQuest resets Phase to Questing before changing Town).
                 && (ReferenceEquals(b.Body?.Instance, player.Instance)
                     || (b.Body is null && string.Equals(b.Town, player.Layout.Id, StringComparison.OrdinalIgnoreCase)
                         && b.Phase is BotPhase.Arriving or BotPhase.Walking or BotPhase.Idling)));
             if (bot is null) return BotInvite.NotFound;
+            if (NotOurs(bot) is { } why) { Hold(bot, why); return BotInvite.NotFound; }
 
             if (!PartyRoster.TryAddCompanion(player, Companion(bot, player.Layout.Hash), out party)) return BotInvite.Refused;
-            try
-            {
-                if (!IsPersistent)
-                {
-                    // Select from the inviting town once. Later area changes preserve earned levels and experience.
-                    int level = LevelForTown(bot.Level, bot.Town, _random);
-                    if (level != bot.Level) { bot.Level = level; Dress(bot); StopBody(bot); }
-                }
-                SaveProgress(bot);
-            }
+            try { SaveProgress(bot); }
             catch
             {
                 PartyRoster.RemoveCompanion(party, bot.Account);

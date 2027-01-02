@@ -76,8 +76,9 @@ public sealed class PartyFollowerTests
         }
         var dir = Directory.CreateTempSubdirectory("bot-party-");
         var director = new BotDirector(new(PersistenceMode: "persistent"), [], new BotLog(dir.FullName), _ => { }, "");
-        director._bots.Add(new Bot { Name = "Visitor", Account = "Visitor_bot", AccountId = Guid.NewGuid(),
-            CharacterId = Guid.NewGuid(), PeerId = body.Id, Class = GameServer.Core.Accounts.CharacterClass.Witch, Body = body });
+        var visitor = BotOwnershipTests.MakeBot("Visitor");
+        visitor.Body = body;
+        director._bots.Add(visitor);
         try
         {
             Assert.Equal(BotInvite.Joined, await director.Invite(leader, "Visitor"));

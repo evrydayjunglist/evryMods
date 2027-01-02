@@ -11,6 +11,7 @@ public static partial class BotPlay
     // stop ends the wait on the area's frame: a /mod_reload in chat stops the director from that frame.
     public static async Task InitializeControlledPlayer(Player player, Player leader, CancellationToken stop, (int X, int Y)? spawnAt = null)
     {
+        if (player.Closed) return;
         RegisterVitalsAdmission(player);
         PrepareCharacterForArea(player, player.Pools.Level);
         InitializeCharacterVitals(player);
@@ -24,6 +25,8 @@ public static partial class BotPlay
         player.Connection.PlayerSent = player.Connection.PlayerObjectCreated = true;
         Program.InGame[player] = 0;
         global::HotReload.Register(player);
+        // Closed meanwhile (a refused invite, a login): its end may have been through here before it was registered.
+        if (player.Closed) { Program.InGame.TryRemove(player, out _); global::HotReload.Unregister(player); return; }
         Task Join() => JoinArea(player);
         if (player.Frames.Running) await player.Frames.Run(Join).WaitAsync(stop);
         else await Join();
@@ -66,7 +69,8 @@ public static partial class BotPlay
         return moved;
     }
 
-    public static async Task StepControlledPlayer(Player player, Player leader)
+    /// <summary>One step of a bot in a party. The director checks ownership in the transaction that writes the passives.</summary>
+    public static async Task StepControlledPlayer(Player player, Player leader, Func<Action, bool> tryWrite)
     {
         if (player.Closed || leader.Closed || player.LeavingArea || player.Paused || !leader.Connection.PlayerSent) return;
         EnsurePlayerUpdates(player);
@@ -88,8 +92,8 @@ public static partial class BotPlay
         {
             var cls = (GameServer.Core.Accounts.CharacterClass)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
             var nodes = BuildControlledPlayer(cls, player.Pools.Level).Passives!;
-            CharacterSaves.SetMainAscendancy(Program.CharacterName(player), player.Character.MainAscendancy, nodes, player.Character.MasteryEffects,
-                expected: player.Character.SavedPassiveProgress);
+            if (!tryWrite(() => CharacterSaves.SetMainAscendancy(Program.CharacterName(player), player.Character.MainAscendancy, nodes,
+                player.Character.MasteryEffects, expected: player.Character.SavedPassiveProgress))) return;
             player.Character.Passives = [.. nodes];
             player.Character.SavedPassiveProgress = CharacterSaves.PassiveProgressSnapshot.From(CharacterSaves.Load(Program.CharacterName(player))!);
             player.Pools = PoolsFor(player, player.Pools.Level);

@@ -4,7 +4,16 @@
     "maxBots": {
       "type": "integer", "default": 100, "min": 0, "max": 1000,
       "label": "Most bots",
-      "description": "Bots at most across the whole server."
+      "description": "Bots at most across the whole server. What happens to the extra bots when you lower it is set below."
+    },
+    "extraBots": {
+      "type": "choice", "default": "delete",
+      "options": [
+        { "value": "delete", "label": "Delete them" },
+        { "value": "keep", "label": "Keep them for later" }
+      ],
+      "label": "Extra bots",
+      "description": "Delete removes the bots over Most bots for good, and with Most bots at 0 every bot in every league. Keep leaves them unused in the save, and they come back first when you raise Most bots. An account that has a password is never deleted."
     },
     "townBotsMode": {
       "type": "choice", "default": "auto",
@@ -24,11 +33,11 @@
     "persistenceMode": {
       "type": "choice", "default": "cycling",
       "options": [
-        { "value": "cycling", "label": "Cycling (retire after Epilogue)" },
-        { "value": "persistent", "label": "Persistent (level 1-100 world)" }
+        { "value": "cycling", "label": "Cycling (campaign bots change towns)" },
+        { "value": "persistent", "label": "Persistent (bots stay in their act)" }
       ],
       "label": "Character lifecycle",
-      "description": "Cycling deletes a bot after all campaign quests and lets it visit other towns between quests. Persistent keeps characters through level 100, recovers them from saves if bots.json is missing, and never warps them across acts."
+      "description": "Bots finish the campaign and then run maps up to level 100 in both modes. Cycling lets a campaign bot visit other towns between quests, with a level and equipment to match. Persistent keeps each bot in its own act and never lowers its level."
     },
     "firstSpawnSeconds": {
       "type": "integer", "default": 60, "min": 0, "max": 86400, "format": "duration", "unit": "s",

@@ -14,11 +14,31 @@ public sealed class PlayerBotsModule : IModule
     // One director for the process: a hot reload loads this assembly again, and the old one's bots must go first.
     const string Running = "LocalExile.PlayerBots.Stop";
 
+    // Versions up to 1.1.1 had these. Waypoint keeps their values in the file but does not show them.
+    static readonly string[] OldSettings = ["mcpEnabled", "mcpLeaseSeconds", "mcpPort"];
+
+    // The host replaces bad values with defaults. A typo in "keep" must never turn into permission to delete.
+    internal static BotSettings ReadSettings(string folder, string? values, Action<string> log)
+    {
+        var schema = ModSettings.Parse(File.ReadAllText(Path.Combine(folder, ModSettings.FileName)));
+        bool valid = true;
+        var merged = ModSettings.Merge(schema, values, message =>
+        {
+            valid &= OldSettings.Any(name => message.StartsWith($"setting {name} is no longer used"));
+            log(message);
+        });
+        var settings = ModSettings.Bound<BotSettings>(merged);
+        if (valid) return settings;
+        log("bots: keeping extra bots until the settings are corrected");
+        return settings with { ExtraBots = "keep" };
+    }
+
     /// <inheritdoc/>
     public void Load(IModuleContext module)
     {
         (AppContext.GetData(Running) as Action)?.Invoke();
-        var settings = module.Settings<BotSettings>();
+        string values = Path.Combine(Program.ServerMods.SettingsFolder, module.Manifest.Id + ".json");
+        var settings = ReadSettings(module.Folder, File.Exists(values) ? File.ReadAllText(values) : null, module.Log);
         if (!ServerLeagues.Resolve(null, settings.League, LeagueCatalog.Startup).Modules.Contains(module.Manifest.Id))
         {
             module.Log($"Player bots paused. Enable the mod in '{settings.League}' or change the League setting to match the enabled league, then restart.");
@@ -26,8 +46,8 @@ public sealed class PlayerBotsModule : IModule
         }
         var route = BotQuest.Route(module.Folder);
         if (route.Count == 0) { module.Log("bots: no route (story-main.md, story-side.md)"); return; }
-        // What it saves. The bots' state of the time it was LocalExile's module is copied here once: without it, a start
-        // would take every bot account for an orphan and delete it. A copy, so a LocalExile with the module keeps its bots.
+        // What it saves. The bots' state of the time it was LocalExile's module is copied here once, so the bots go on where
+        // they were. A copy, so a LocalExile with the module keeps its bots.
         string data = Path.Combine("data", "mods", module.Manifest.Id), state = Path.Combine(data, "bots.json");
         string old = Path.Combine(Program.ModulesFolder, "Custom", "PlayerBots", "state", "bots.json");
         if (!File.Exists(state) && File.Exists(old))

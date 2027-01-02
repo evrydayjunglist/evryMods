@@ -40,9 +40,10 @@ options to keep everyone at their own level. Scaling never changes a bot's saved
 | Setting | Default | |
 |---|---|---|
 | `maxBots` | 100 | bots at most across the whole server |
+| `extraBots` | delete | what happens to the bots over `maxBots`: `delete` (gone for good) or `keep` (unused in the save until there is room) |
 | `townBotsMode` | auto | `auto` (scaled from `maxBots`), `custom` (uses `townBots`), or `organic` (life cycle only, no backfill) |
 | `townBots` | 2 to 5 | target visitors per occupied town in `custom` mode, capped at 25 and `maxBots` |
-| `persistenceMode` | cycling | `cycling` (retire after Epilogue) or `persistent` (level 1–100 world, endgame Karui Shores, SQLite recovery, no act warping) |
+| `persistenceMode` | cycling | `cycling` (campaign bots visit other towns between quests, with a level and equipment to match) or `persistent` (each bot stays in its own act and never loses a level). Both go on to maps after the campaign |
 | `firstSpawnSeconds` | 60 | how long after the Gateway starts the first bot is created |
 | `spawnIntervalSeconds` | 60 | how often a new bot is created, while there are fewer than the most |
 | `league` | Standard | the league the bots belong to. Enable the mod in this league to see and invite them |
@@ -51,6 +52,22 @@ options to keep everyone at their own level. Scaling never changes a bot's saved
 | `idleSeconds` | 8 to 75 | how long a bot stands at each place in town |
 | `deathChancePerQuest` | 0.15 | a death makes the bot retry the quest |
 | `statusSeconds` | 10 | how often the status file and the state are rewritten |
+
+## Fewer bots, or none
+
+Lower `maxBots` and the mod deletes the extra bots for good, about ten a second and without asking. It starts within seconds if
+the server is running, or else at its next start. The bots you have had longest stay. The mod has to be on in its league.
+
+- **All of them:** set `maxBots` to 0. This also deletes the bots of leagues you used before. No new ones come until you raise it.
+- **Only for now:** set `extraBots` to `keep` before you lower `maxBots`. The extra bots stay in the save, unused, and come back
+  first when you raise it.
+
+If the server warns about unreadable or invalid settings, it keeps the extra bots until you correct the file.
+When moving a save, copy `data/mods/playerbots.json` before enabling the mod. Without that file the defaults apply.
+
+Deleting takes the account, the character, its items, its stash and its friend links. Only Waypoint's save backups still have it.
+Right before, the mod checks that it is still a bot (see below). An account you set a password on is yours and stays, and so does a
+bot you renamed.
 
 ## What a bot is
 
@@ -70,19 +87,50 @@ options to keep everyone at their own level. Scaling never changes a bot's saved
 - **Town visits**: after a quest, a quick visit (out of its own portal by an NPC, hands the quest in, leaves by portal)
   or a stay (by the stash and the guild stash, a few things to do). In `auto` and `custom` modes, occupied towns get
   priority for new bots. All towns share one spawn timer. An empty town may have to wait for the next spawn or a
-  quest to finish. Cycling bots can visit another town between quests and resume their route afterwards. Persistent
-  bots stay in their own act, so earlier towns can empty once everyone reaches endgame. In `organic` mode, only
-  the bots' own quest and map cycles determine where they visit.
-- **The end**: in `cycling` mode (default), finishing all 82 quests deletes the character and its account so a new bot
-  follows. In `persistent` mode, characters keep their accounts and move into endgame mapping from Karui Shores up to
-  level 100, never get warped across acts, keep their main inventory/XP on upgrades, and are automatically recovered
-  from SQLite if `bots.json` is missing.
+  quest to finish. Cycling bots can visit another town between quests during the campaign and resume their route
+  afterwards. Persistent bots stay in their own act. In `organic` mode, only the bots' own quest and map cycles
+  determine where they visit.
+- **After the campaign**: in both modes a bot that finished all 82 quests runs simulated maps from Karui Shores, up to level 100
+  and on from there, as the same character. It keeps its XP and main inventory when its equipment improves. It also keeps its
+  place in `maxBots`, so in both modes the towns of Acts 1 to 10 empty once every bot has reached maps.
 
-A restart resumes every bot where it was. A bot account carries a mark in place of its password hash (`PlayerBots:`,
-which no real hash holds); in `cycling` mode a marked account the state file does not know is deleted, and no other account
-ever is, whatever its name. Keep `data/mods/playerbots/bots.json` with your saves: without it, the next start in `cycling`
-mode deletes the bots. Going back from `persistent` to `cycling` moves each bot's level into its town's range. A `bots.json`
-that cannot be read is left as it is, and the mod does not start.
+A restart resumes the bots. Their name, class, level, equipment and town come from the save database, and
+`data/mods/playerbots/bots.json` adds what they were doing and how far their quests are. A bot that is missing from it, or has
+another town in it than in the database, gets its quest estimated from its town. Going from `persistent` to `cycling` moves a campaign
+bot's level into its town's range. A `bots.json` that cannot be read is left as it is, and the mod does not start: move
+the file out of that folder and restart. The bots come back from the save database, the oldest first and as many as `maxBots`
+allows. `extraBots` says what happens to the others.
+
+## Whose character it is
+
+The mod only writes to a character or deletes it while it is provably a bot's. A bot account carries a mark in place of its
+password hash (`PlayerBots:`, which no real hash holds). The mod checks the databases before it writes to a bot or brings it into
+play, and every second while it is in play. What the game itself saves for a bot in play can therefore go on for about a second after a change.
+The bot is left alone, with the reason in the server console and the log, when:
+
+- its account has a password, or the character and the account were not made together;
+- there is another character on its account;
+- someone imported a build onto it, moved it to another league, or it died in Hardcore;
+- its name and someone else's differ only in letter case. The database allows that for names in other alphabets, but
+  the server would mix up their items;
+- it was renamed while the server runs (it comes back under the new name after a restart), someone is playing it, or its save
+  failed or cannot be read.
+
+The same reasons keep it from being deleted, except that a bot in another league, one that died in Hardcore or one whose save cannot
+be read is still a bot. One whose account is no longer called `<character name>_bot` is not deleted either, also after a restart.
+A bot that could not be deleted is tried again at every start. A bot account without a character is only reported, unless the mod
+deleted that character itself. You can delete such an account in Waypoint with the servers stopped.
+
+A bot that is left alone keeps its place in `maxBots`, so no new account replaces it, and after a restart the mod looks at it again.
+Only one whose account has a password has no place any more: a new bot comes instead. Bots of a league other than the `league`
+setting wait without a place, and a start does not report them.
+
+To play a bot's character yourself, stop the server, set a password on its account in Waypoint and start again. If the
+password is set while the server runs, the bot leaves about a second later. A login waits until the bot has let go of the
+character, and is refused if that takes longer than 30 seconds.
+
+Restore `auth.db` and `characters.db` from the same backup, as Waypoint does. An older `auth.db` beside newer characters still
+says that an account you took over is a bot's.
 
 ## Files
 
@@ -90,7 +138,7 @@ that cannot be read is left as it is, and the mod does not start.
 |---|---|
 | `data/mods/playerbots/logs/bots-<date>.log` | one line per event: `date time \| account \| character \| what` (errors too) |
 | `data/mods/playerbots/logs/status.txt` | every bot, its level, act and what it is doing, rewritten every `statusSeconds` |
-| `data/mods/playerbots/bots.json` | the bots' state for a restart |
+| `data/mods/playerbots/bots.json` | the bots' state for a restart. Waypoint's save backups do not include it |
 
 ## Testing
 
@@ -111,7 +159,12 @@ advanced tactical or ascendancy builds remain open.
 
 ## LocalExile versions
 
-Player Bots 1.4.4 requires the party level scaling option introduced in LocalExile v0.8.0-beta.
+**Updating from 1.4.4 or earlier:** stop the servers before you install it. The old version does not tell the new one which bots
+it is still saving. Bots an earlier version left unused because there were more than `maxBots` are deleted at the first start.
+If you want them, set `extraBots` to `keep` after installing and before you start the servers. Going back to 1.4.4 or earlier
+brings its own deletions back. Set `persistenceMode` to `persistent` first.
+
+Player Bots 1.5.0 requires the party level scaling option introduced in LocalExile v0.8.0-beta.
 See [mod.json](mod.json) for the supported releases. For v0.7.2-beta and v0.7.3-beta, use
 [Player Bots 1.3.1](https://github.com/LocalExile/LocalExile-Mods/releases/tag/playerbots-v1.3.1).
 On older versions, update LocalExile first.

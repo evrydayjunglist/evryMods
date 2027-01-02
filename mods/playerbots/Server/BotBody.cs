@@ -16,6 +16,8 @@ public static partial class BotPlay
     public sealed class Body
     {
         public bool Prepared;
+        /// <summary>1 once its end has begun (CloseAsync).</summary>
+        public int Ending;
         public double NextAction, DeadSince = double.NaN;
     }
 
@@ -40,12 +42,13 @@ public static partial class BotPlay
         return player;
     }
 
-    /// <summary>Ends a bot's player as a connection ends: out of the game and its instance, saved after its last update.</summary>
-    public static void Close(Player player) => _ = CloseAsync(player);
-
-    internal static async Task CloseAsync(Player player)
+    /// <summary>Ends a bot's player as a connection ends: out of the game and its instance, saved after its last update if its
+    /// character is still the bot's (<paramref name="ours"/>). False when that save did not happen. A login that takes the
+    /// character has closed the player already (Program.EndAsync) and waits for <c>Ended</c>, which comes last.</summary>
+    internal static async Task<bool> CloseAsync(Player player, Func<bool> ours)
     {
-        if (player.Closed) return;
+        if (Interlocked.Exchange(ref BodyOf(player).Ending, 1) != 0) return true;
+        bool saved = false;
         var updates = player.PlayerUpdatesState is PlayerUpdatesState state ? state.Completion : Task.CompletedTask;
         player.Closed = true;
         global::HotReload.Unregister(player);
@@ -64,13 +67,33 @@ public static partial class BotPlay
                 lock (LeaveGates.GetOrCreateValue(player.Frames))
                 {
                     RemoveObjects(player);
-                    try { Program.GameLogicOrNull?.Save(player, prepared: BodyOf(player).Prepared); }
+                    try
+                    {
+                        if (ours()) Program.GameLogicOrNull?.Save(player, prepared: BodyOf(player).Prepared);
+                        else DropUnsaved(Program.CharacterName(player));
+                        saved = true;
+                    }
                     finally { Program.GameLogicOrNull?.Left(player); }
                 }
             });
         }
         catch (Exception error) { Console.WriteLine($"[bots] closing {Program.CharacterName(player)}: {error}"); }
-        finally { player.Frames.Detach(player); }
+        finally
+        {
+            player.Frames.Detach(player);
+            global::Game.ReleaseCharacter(player);
+            player.Connection.Ended.TrySetResult();
+        }
+        return saved;
+    }
+
+    // The server's timer saves what a character earned by its name, later: what a refused body earned must not reach the save
+    // that way. Once a person is in the game under that name, the experience and items kept for it are theirs.
+    internal static void DropUnsaved(string name)
+    {
+        if (Program.InGame.Keys.Any(p => p.HasClient && string.Equals(Program.CharacterName(p), name, StringComparison.OrdinalIgnoreCase))) return;
+        CharacterSaves.ForgetExperience(name);
+        PlayerInventories.Invalidate(name);
     }
 
     // The others' clients take a bot's object and its minions away.
