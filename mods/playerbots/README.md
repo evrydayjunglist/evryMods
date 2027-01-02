@@ -118,7 +118,8 @@ The bot is left alone, with the reason in the server console and the log, when:
 
 The same reasons keep it from being deleted, except that a bot in another league, one that died in Hardcore or one whose save cannot
 be read is still a bot. One whose character or account got another name is not deleted either, also after a restart. A bot that
-could not be deleted is tried again at every start.
+could not be deleted is tried again at every start. A bot account without a character is only reported, unless the mod
+deleted that character itself. You can delete such an account in Waypoint with the servers stopped.
 
 A bot that is left alone keeps its place in `maxBots`, so no new account replaces it, and after a restart the mod looks at it again.
 Only one whose account has a password has no place any more: a new bot comes instead. Bots of a league other than the `league`
@@ -158,10 +159,10 @@ advanced tactical or ascendancy builds remain open.
 
 ## LocalExile versions
 
-**Updating from 1.4.4 or earlier:** restart the servers instead of using `/mod_reload`. The old version does not tell the new one
-which bots it is still saving. Bots an earlier version left unused because there were more than `maxBots` are deleted at the
-first start. Set `extraBots` to `keep` first if you want them. Going back to 1.4.4 or earlier brings its own deletions back. Set
-`persistenceMode` to `persistent` first.
+**Updating from 1.4.4 or earlier:** stop the servers before you install it. The old version does not tell the new one which bots
+it is still saving. Bots an earlier version left unused because there were more than `maxBots` are deleted at the first start.
+If you want them, set `extraBots` to `keep` after installing and before you start the servers. Going back to 1.4.4 or earlier
+brings its own deletions back. Set `persistenceMode` to `persistent` first.
 
 Player Bots 1.5.0 requires the party level scaling option introduced in LocalExile v0.8.0-beta.
 See [mod.json](mod.json) for the supported releases. For v0.7.2-beta and v0.7.3-beta, use
