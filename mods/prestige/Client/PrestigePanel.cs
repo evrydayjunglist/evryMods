@@ -18,37 +18,13 @@ internal sealed class PrestigePanel(IClientContext context) : IDisposable
     const int SweepFrames = 60;
     const float CycleSeconds = SweepFrames / (float)FramesPerSecond + 0.8f;
     static readonly (string Id, string Colour, float Edge)[] FoilLayers = BuildLayers();
-    static byte[,]? _foilPhases;
-    static string[]? _prefixes;
-    static bool _captionDataReady, _captionDataZh;
-    static readonly object CaptionGate = new();
+    static readonly (byte[,] Phases, string[] Prefixes) English = BuildCaption(false);
+    static readonly (byte[,] Phases, string[] Prefixes) Chinese = BuildCaption(true);
 
-    static (byte[,] Phases, string[] Prefixes, bool Zh) CaptionSnapshot()
+    static (byte[,], string[]) BuildCaption(bool zh)
     {
-        bool zh = PrestigeClientLang.IsZh();
-        lock (CaptionGate)
-        {
-            if (!_captionDataReady || _captionDataZh != zh)
-            {
-                string caption = CaptionText(zh);
-                _foilPhases = BuildPhases(caption.Length);
-                _prefixes = Enumerable.Range(0, caption.Length + 1).Select(length => caption[..length]).ToArray();
-                _captionDataZh = zh;
-                _captionDataReady = true;
-            }
-            return (_foilPhases!, _prefixes!, zh);
-        }
-    }
-
-    internal static void ResetLocalization()
-    {
-        lock (CaptionGate)
-        {
-            _foilPhases = null;
-            _prefixes = null;
-            _captionDataReady = false;
-            _captionDataZh = false;
-        }
+        string caption = CaptionText(zh);
+        return (BuildPhases(caption.Length), Enumerable.Range(0, caption.Length + 1).Select(length => caption[..length]).ToArray());
     }
 
     static (string, string, float)[] BuildLayers()
@@ -252,7 +228,7 @@ internal sealed class PrestigePanel(IClientContext context) : IDisposable
                     if (highlights.Any(label => label.NativeHandle == 0))
                         throw new InvalidOperationException("Native shimmer labels could not be bound.");
                 }
-                var (_, _, zh) = CaptionSnapshot();
+                bool zh = PrestigeClientLang.IsZh();
                 caption.Text = CaptionText(zh);
                 captionZh = zh;
                 var previous = row;
@@ -290,7 +266,7 @@ internal sealed class PrestigePanel(IClientContext context) : IDisposable
             if (row is null || value is null) return;
             if (rank.HasValue) value.Text = rank.Value.ToString(CultureInfo.InvariantCulture);
             row.Visible = rank.HasValue;
-            var (_, _, zh) = CaptionSnapshot();
+            bool zh = PrestigeClientLang.IsZh();
             if (_captionLabel is not null && (captionZh != zh || !string.Equals(_captionLabel.Text, CaptionText(zh), StringComparison.Ordinal)))
                 ApplyCaption(zh);
             animate = rank.HasValue && shimmer && layers is not null;
@@ -332,9 +308,10 @@ internal sealed class PrestigePanel(IClientContext context) : IDisposable
 
         public void OnFrame(float deltaSeconds)
         {
-            bool zh = CaptionSnapshot().Zh;
+            if (row is null) return;
+            bool zh = PrestigeClientLang.IsZh();
             if (captionZh != zh) ApplyCaption(zh);
-            if ((!animate && !clearWhenVisible) || row is null) return;
+            if (!animate && !clearWhenVisible) return;
             if (!paused)
             {
                 elapsed += deltaSeconds;
@@ -357,8 +334,7 @@ internal sealed class PrestigePanel(IClientContext context) : IDisposable
         void SetPhase(int next)
         {
             if (layers is null) return;
-            var (phases, prefixes, zh) = CaptionSnapshot();
-            if (captionZh != zh) ApplyCaption(zh);
+            var (phases, prefixes) = captionZh == true ? Chinese : English;
             for (int i = 0; i < layers.Length; i++)
             {
                 byte length = phases[next, i];

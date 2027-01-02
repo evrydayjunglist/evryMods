@@ -9,7 +9,7 @@ Community mods for [LocalExile](https://github.com/LocalExile/LocalExile), the l
 | Mod | What it does |
 |---|---|
 | [playerbots](mods/playerbots/) | Server-driven characters that play the campaign, visit the towns and can join a party, so a server feels lived in (a league's mod) |
-| [prestige](mods/prestige/) | Retire your exile with Navali, earn a permanent bonus or gold, and begin another life with your waypoints and Book of Lives (a league's mod) |
+| [prestige](mods/prestige/) | Retire with Navali in any league to earn a permanent bonus or gold. Start again at level 1 with your Atlas, waypoints and Book of Lives. |
 | [survivors](mods/survivors/) | The Survivors league: survive the horde; skills cast themselves, and each run level offers an upgrade (a league's mod) |
 | [zoom](mods/zoom/) | A wider view in normal play: the camera stands further back, and /zoom sets how far. |
 <!-- mods-table:end -->
@@ -29,7 +29,7 @@ Open an issue here with the mod's version, your LocalExile version, what you did
 
 - **Player bots** is by nikolos89, who wrote it as a LocalExile module.
 - **Survivors** is by GafGafGaf5612, who wrote it as LocalExile modules and a league.
-- **Prestige** and **Zoom** are by evrydayjunglist.
+- **Exiled Ascension** and **Zoom** are by evrydayjunglist.
 - dayzworld and lxf505226 wrote the Simplified Chinese translations.
 - Wrathen, mrnamwen and the other LocalExile-Mods contributors fixed and maintained them. Their commits are in this
   repository's history. Pull request numbers in older commits are LocalExile-Mods'.

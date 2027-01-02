@@ -64,6 +64,5 @@ public sealed class PrestigeClientMod : IClientMod
         panel = null;
         context = null;
         PrestigeClientLang.Reset();
-        PrestigePanel.ResetLocalization();
     }
 }

@@ -52,10 +52,16 @@ internal static class PrestigeClientLang
             || (l.Length > "zh-Hans-".Length && l.StartsWith("zh-Hans-", StringComparison.OrdinalIgnoreCase) && l["zh-Hans-".Length] != '-')
             || string.Equals(l, "Simplified Chinese", StringComparison.OrdinalIgnoreCase));
 
-    internal static bool IsZh()
+    internal static bool IsSettled(out bool zh)
     {
         int state = Volatile.Read(ref _state);
-        if (state != 0) return state == 2;
+        zh = state == 2;
+        return state != 0;
+    }
+
+    internal static bool IsZh()
+    {
+        if (IsSettled(out bool zh)) return zh;
         // Read the generation first: a Reset/Init between the two reads then invalidates this scan's Commit.
         long generation = Interlocked.Read(ref _generation);
         IClientContext? context = _context;

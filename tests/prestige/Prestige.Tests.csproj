@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <LocalExileRoot Condition="'$(LocalExileRoot)' == ''">$(MSBuildThisFileDirectory)../../../LocalExile</LocalExileRoot>
+    <ServerRoot>$([System.IO.Path]::GetFullPath('$(LocalExileRoot)'))</ServerRoot>
+    <OutputPath>$(ServerRoot)/logs/prestige-tests/$(Configuration)/</OutputPath>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <AdditionalProperties>ModReleaseOutput=$(ServerRoot)/logs/prestige-tests/mod/$(Configuration)/</AdditionalProperties>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <Using Include="Xunit" />
+    <Compile Include="../../mods/prestige/tests/*.cs" />
+    <Compile Include="$(ServerRoot)/tests/GameServer.Gateway.Tests/TestEnvironment.cs" />
+    <ProjectReference Include="$(ServerRoot)/src/GameServer.Gateway/GameServer.Gateway.csproj" />
+    <ProjectReference Include="$(ServerRoot)/Modules/Core/Game/Game.csproj" />
+    <ProjectReference Include="../../mods/prestige/Server/prestige.csproj" />
+  </ItemGroup>
+</Project>

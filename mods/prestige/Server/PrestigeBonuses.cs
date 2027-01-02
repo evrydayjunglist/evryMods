@@ -12,15 +12,14 @@ internal static class PrestigeBonuses
             if (player.Character.Name is null) return sources;
             var bonuses = bySession.GetValue(player, Read);
             if (bonuses.Life == 0 && bonuses.Mana == 0 && bonuses.Speed == 0) return sources;
-            var result = new Dictionary<uint, int>(sources);
             Add(Stat.BaseMaximumLife, bonuses.Life);
             Add(Stat.BaseMaximumMana, bonuses.Mana);
             Add(Stat.BaseMovementVelocityPlusPct, bonuses.Speed);
-            return result;
+            return sources;
 
             void Add(uint stat, int amount)
             {
-                if (amount != 0) result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + amount);
+                if (amount != 0) sources[stat] = ActorScale.Saturate((long)sources.GetValueOrDefault(stat) + amount);
             }
         });
     }
