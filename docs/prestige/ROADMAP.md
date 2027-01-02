@@ -1,0 +1,140 @@
+# Prestige roadmap
+
+**Released through `0.3.4` · Milestone 1 (League-anywhere foundation & test harness) next.**
+The [Prestige guide](../../mods/prestige/README.md) describes what ships today.
+Everything below Milestone 1 describes planned behavior; milestone order and tuning values can change as dependencies and playtests clarify what feels best.
+
+The vision is an **Ascension WoW–inspired meta-progression and challenge suite for Path of Exile**, delivered as **one modular mod** that works in **any league** (Standard, Allflame, SSF, Hardcore, or custom league sets). Every major system—Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals—has an **independent toggle** in settings, **in-game NPCs and UI**, and **per-character opt-in** so players who ignore the NPCs play the base game untouched.
+
+## What ships today (`0.3.4`)
+
+[Prestige 0.3.4](https://github.com/evrydayjunglist/evryMods/releases/tag/prestige-v0.3.4) (built against LocalExile `v0.10.0-beta`, plus one unreleased docs commit `76b7daf` on `main`) includes:
+
+- **Core retirement loop:** Speak to **Navali, the Chronicler** in Karui Shores (or type `/prestige`) once you beat Act 10 Kitava and meet the rank's level gate (default 80, +2 per rank to 100, with custom `rankLevelOverrides`). Retirement resets level, XP, skill bar, passives, ascendancy, campaign quests, and Kitava penalties while keeping identity, cosmetics, banked items, gold, Atlas, waypoints, and the **Book of Lives**.
+- **Rewards & safety:** Choose permanent Maximum Life, Maximum Mana, Movement Speed (bounded by per-stat and total pick caps), or scaling league gold. Carried valuables must be banked first; retirement and gold credit commit atomically with rollback on failure.
+- **Placeholder milestones:** The Book of Lives records `HeirloomMilestone` (default rank 5) and `LevelHundredMilestone` (first retirement whose requirement is 100), with payouts deferred.
+- **Language & optional LECE panel:** Server replies support English and Simplified Chinese (`zh-Hans`). With LECE `1.6.0+` (`rawAccess: false`, game build `3.29.3d`), the **C** character sheet displays **Prestige Rank** with an optional Aureate gold shimmer.
+- **Current limits:** Still scoped to `"leagues": "listed"` with an incomplete `Prestige Rebirth` league (`modules.json` is behind Standard); newer server character keys (`inventory.weaponSet`, Set 2 skill-bar flags, `Game.EnergyBlade`, `Game.AnimatedGuardianEquipment`, `Game.SpectreBank`, `passives.free_reset`, Mercenaries) are not handled on reset; Atlas jewels trigger the row-23 bank refusal; and the 5 test files under `mods/prestige/tests/` have no runnable `.csproj`.
+
+## Confirmed design pillars
+
+1. **One mod, modular toggles.** Keep Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals inside this single mod. Each pillar can be switched on or off independently in Waypoint settings.
+2. **Works in any league.** Switch to `"leagues": "all"` and drop the incomplete `Prestige Rebirth` league so players can layer these systems onto Standard, Allflame, SSF, Hardcore, or modded leagues without maintaining a separate league definition.
+3. **Opt-in from the very first zone.** Place NPCs right on the **Twilight Strand** (`1_1_1`, beside the waking area before the first fight) for level-1 opt-ins like Trials and Ascensionless/Draft, alongside town/Karui Shores/hideout NPCs for Prestige, Book of Lives, and Heirlooms.
+4. **In-game NPCs and LECE UI for everything.** Clicking an NPC opens an interactive in-game window (tabs, cards, reward pickers, confirmation dialogs, HUD toasts, and character-sheet badges) using supported LECE APIs (`rawAccess: false`).
+5. **Best-effort stock-client support.** Keep chat commands working without LECE wherever reasonable (such as `/prestige` and basic Trial status/opt-in), while allowing UI-heavy features (such as cross-class Ascendancy browsing and drafting) to require LECE if a chat fallback becomes an impractical chore.
+
+## Milestones
+
+Each row defines a player-verifiable outcome and its main prerequisites. Later pillars stay independently switchable even when shipped in the same package.
+
+### Foundation & interface
+
+| # | Milestone | Acceptance check | Depends on |
+|---|---|---|---|
+| 1 | [League-anywhere foundation & test harness](#milestone-1-in-detail) · **Next** | Install in Standard or Allflame with no league setup, run `dotnet test` cleanly across Prestige's test suite, and retire a modern character cleanly with zero leaked weapon-set/skill/summon state. | `0.3.4` |
+| 2 | [In-game NPCs & Chronicler UI](#milestone-2-in-detail) | Talk to NPCs on the Twilight Strand, Lioneye's Watch, and Karui Shores to open a real LECE window showing rank, eligibility, reward choices, confirmation, and a browsable Book of Lives. Stock client keeps `/prestige` chat fallback. | 1 |
+
+### Challenges & meta-progression
+
+| # | Milestone | Acceptance check | Depends on |
+|---|---|---|---|
+| 3 | [Trials (Challenge Modes)](#milestone-3-in-detail) | Opt into one or more Trials on the Twilight Strand at level 1 (or upon rebirth), play with live world/rule changes (All-Magic, All-Rare, Nightmare, Ironman/No-Stash), see active Trial badges, and earn Book of Lives stamps + rewards on completion. | 2 |
+| 4 | [Heirlooms & signature milestones](#milestone-4-in-detail) | Hit the rank-5 Heirloom milestone and claim a scaling Heirloom item that levels up with the character across lives; hit the first level-100 requirement milestone and claim its signature reward; choose expanded Prestige perks. | 2, 3 |
+
+### Classless freedom & build twists
+
+| # | Milestone | Acceptance check | Depends on |
+|---|---|---|---|
+| 5 | [Ascensionless & Draft Mode](#milestone-5-in-detail) | Opt in on the Twilight Strand (or on rebirth), earn Labyrinth points normally, and spend them in an in-game LECE panel to pick Ascendancy notables from any class (Free-Pick) or from random 3-card rolls (Draft, with Prestige/Trial rerolls). | 2, 3 |
+| 6 | [Chronicler Seals (Mystic Enchants)](#milestone-6-in-detail) | Unlock collectible build-twisting Seals from Trials, bosses, and Prestige ranks, slot them in an in-game panel (e.g. 1 Legendary + 3 Minor slots), and swap builds cleanly without modifying item data. | 3, 4 |
+
+## Milestone 1 in detail
+
+**Make Prestige clean, self-tested, and playable in any league before building new systems on top.**
+
+1. **Switch to `"leagues": "all"` and remove `Leagues/Prestige Rebirth/`.**
+   - Update `mod.json` to `"leagues": "all"` and remove the incomplete `Leagues/Prestige Rebirth/` folder.
+   - Document clearly in `README.md` that players upgrading from `0.3.4` with characters in `Prestige Rebirth` should migrate or finish them before upgrading (removing a league folder leaves characters in that league unenterable until migrated).
+2. **Fix character-reset drift against current LocalExile.**
+   - Clear newer per-life `ModuleData` keys in `NewLife()`: `inventory.weaponSet`, `Game.SkillBar.Unassigned.Set2`, `Game.SkillBar.AttackInPlace.Set2`, `Game.SkillBar.Mask52.Set2`, `Game.EnergyBlade`, `Game.AnimatedGuardianEquipment`, `Game.SpectreBank`, and `passives.free_reset`.
+   - Handle `PlayerInventories.AnimatedGuardianEquipment` (row 24) explicitly during inventory refusal/reset.
+   - Resolve the two open carry-over rules with explicit behavior and tests:
+     - **Atlas jewels (row 23):** Exclude Atlas jewel slots (`IsAtlasJewelSlot`) from the retirement refusal and preserve them across reset so Atlas progression truly carries forward intact.
+     - **Mercenaries (rows 95–97, 107 + `MercenaryRoster`):** Decide whether retiring requires dismissing/unequipping mercenaries, clears the mercenary roster on rebirth, or leaves mercenaries parked until the character reaches their level.
+3. **Wire up automated tests and fix hot-path nits.**
+   - Add `tests/prestige/Prestige.Tests.csproj` (mirroring `tests/playerbots/PlayerBots.Tests.csproj`) converting/hosting all 5 server test suites so `dotnet test` runs in seconds, plus new regression tests for the M1 fixes.
+   - Remove the redundant `new Dictionary<uint, int>(sources)` allocation in `PrestigeBonuses.cs`, avoid locking `CaptionGate` every frame in `PrestigePanel.OnFrame` when closed/idle, and clean up dead code (`PrestigeMod.cs:150`).
+   - Prepare LECE SDK `1.9.0` support (and add its SHA-256 entry to `.github/workflows/release.yml`) so M2 can use newer SDK UI and toast APIs.
+
+## Milestone 2 in detail
+
+**Give every system a physical home in Wraeclast and a clean in-game UI.**
+
+- **NPC placement:**
+  - **Twilight Strand (`1_1_1`):** Spawn a safe, non-blocking **Herald / Chronicler envoy** right near the waking spot (before the dying exile and first zombie) so brand-new and freshly rebirthed characters can open the mod window immediately.
+  - **Lioneye's Watch (`1_1_town`) & Karui Shores (`2_11_endgame_town`):** Place **Navali, the Chronicler** (plus Trial/Ascension tabs on one shared Chronicler hub or paired NPCs) beside the waypoint; optionally allow inviting them to hideouts later.
+- **LECE Hub Window (`rawAccess: false`):**
+  - Clean tabbed window: **Overview / Prestige**, **Book of Lives** (paginated history with rank, level, ascendancy, reward, and Trial stamps), and placeholder/live tabs for enabled pillars.
+  - Visual reward selection, live checklist of unmet requirements (Kitava, level, unbanked item), and a two-step confirmation dialog instead of typing `/prestige choose` + `/prestige confirm`.
+  - HUD toast notifications (`IToastService`) on milestone unlock, Trial completion/failure, and Prestige readiness.
+- **Stock-client fallback:** Keep `/prestige` chat commands functional for players without LECE; ensure disabling the UI or running without LECE degrades cleanly.
+
+## Milestone 3 in detail
+
+**Opt-in Challenge Modes (Trials) that reshape a leveling life and reward completion.**
+
+- **Activation & lock-in:** Characters opt into Trials on the **Twilight Strand** at level 1 (or immediately during Prestige rebirth before stepping out). Once the character leaves the Strand or gains level 2, Trials lock in for that life (abandoning a Trial is allowed at the NPC and records it as failed/abandoned, never re-enterable mid-life).
+- **Initial Trial roster (starting hypotheses, tunable in settings):**
+  - **All-Magic World (Blue):** Every ordinary pack upgrades to Magic via `GameHooks.AreaPackScale` (`UpgradeToMagic = int.MaxValue`), with tuned XP/drop bonus.
+  - **All-Rare World (Yellow):** Every ordinary pack upgrades to Rare (requires verifying or adding a small general `UpgradeToRare` field on `PackScale` in LocalExile, or promoting spawns cleanly in `AreaPopulated`).
+  - **Nightmare:** Monsters gain extra life, damage, and speed (`MonsterSpawnStats` / `IncomingDamage`) with boosted loot/XP (`Drops` / `Experience`).
+  - **Ironman / Self-Found Trial:** Blocks stash access, vendor crafting/buying, and crafting bench until the Trial completes—preventing shared Standard stashes from trivializing the run.
+  - **One-Life (Hardcore Trial):** Softcore characters can opt into a single-death Trial (`PlayerDeath`) without leaving their league; dying fails the Trial instead of deleting the character.
+- **Stacking & completion:** Allow stacking compatible Trials (e.g., All-Magic + Ironman) for higher Prestige credit, unique Book of Lives stamps, HUD/C-panel badges, and unlocks for Milestones 4–6.
+
+## Milestone 4 in detail
+
+**Make Prestige ranks and milestones feel rewarding across multiple lives.**
+
+- **Heirlooms (Rank 5 milestone):** Claimable through Navali's UI once earned. A Prestige Heirloom item scales its base stats/tier smoothly as the character levels from 1 to endgame (recalculated safely without corrupting normal items), carries distinct Relic/Foil visual presentation, and stays bound to the character/account across rebirths (exempt from the unbanked-item refusal or kept in an Heirloom rack).
+- **Level-100 requirement milestone:** Deliver a concrete signature reward on the first retirement whose *requirement* is 100 (e.g., extra Heirloom slot, bonus Prestige pick budget, cosmetic/portrait recognition, or Draft reroll perk).
+- **Expanded Prestige perks:** Keep the existing Life / Mana / Movement Speed / Gold picks and add optional, tunable rebirth perks (such as a modest per-rank leveling XP bonus like Ascension WoW, or bonus Trial reroll charges) while avoiding runaway power creep that trivializes early acts.
+
+## Milestone 5 in detail
+
+**Ascensionless and Draft Mode — Ascension WoW's classless build freedom in PoE.**
+
+- **Two modes (opt-in at level 1 or on rebirth, independently toggleable in settings):**
+  - **Ascensionless (Free-Pick):** Any base class can spend its 8 Labyrinth Ascendancy points (earned normally from Normal/Cruel/Merciless/Uber Lab) to pick Ascendancy notables from *any* of the 19 Ascendancies.
+  - **Ascensionless Draft (Wildcard):** Each Lab tier rolls 3 random cross-class Ascendancy notables to choose from, with reroll tokens earned via Prestige ranks and completed Trials.
+- **Technical plan & investigation gate before coding:**
+  - Server applies chosen notables through `GameEvents.GrantedPassives` (which already resolves stats, attributes, and self-buffs). Before implementing, audit all 19 Ascendancies' notables to identify any mechanics that check `MainAscendancy` directly and define clean exclusions or support rules.
+  - Client uses a dedicated **LECE Ascension Panel** (opened at the Labyrinth Altar or Town Archivist NPC) to browse, search, filter, or draft across all 19 classes cleanly—avoiding fragile edits to the stock passive canvas. (This feature may require LECE for the picker/draft UI, with read-only `/prestige` summary in chat.)
+
+## Milestone 6 in detail
+
+**Chronicler Seals (Mystic Enchants equivalent) — collectible build-altering perks.**
+
+- Unlock Seals by completing Trials, defeating pinnacle/act bosses during a Prestige life, or hitting rank milestones.
+- Slot unlocked Seals in an in-game LECE panel (for example: 1 **Legendary Seal** + 3 **Minor Seals**, swappable in town/hideout for gold or freely) to add build-defining twists without overwriting or corrupting real item mods.
+- Seals unlock account-wide per league (or per character—to be decided before M6) and stay disabled unless the Seals pillar is enabled in settings.
+
+## Rules across milestones
+
+- **Zero impact when unused.** A character in any league who never opts in at a Prestige/Trial/Ascension NPC must see zero gameplay, stat, loot, or save changes.
+- **Independent feature toggles.** Server owners can enable only Prestige, only Trials, only Ascensionless, or all of them together through `settings.json`.
+- **Atomic, rollback-safe persistence.** Every retirement, Trial state transition, Heirloom claim, and Ascensionless respec must save cleanly under `Saves.Atomically` and keep existing `prestige.history.v1` saves backward-compatible.
+- **No `rawAccess` hacks.** Stay on supported LECE APIs (`rawAccess: false`) so client updates stay safe and community-compatible.
+- **Verify against declared versions.** Before publishing any release, verify the built server DLL loads cleanly on every version listed in `compatibleClientVersions`, run automated tests, and live-test in both Predictive and Lockstep.
+
+## Open decisions to settle before their milestone starts
+
+1. **Display name vs mod `id`:** Keep `id: "prestige"` in `mod.json` and release tags (`prestige-v*`) so Waypoint upgrades and existing `prestige.history.v1` saves stay seamless, while optionally updating the user-facing `name` (e.g., `"Prestige & Trials"` or `"Exile Ascension"`) once M2/M3 land—or decide if you want a full rename before M1.
+2. **Mercenaries on retirement (M1):** Should retiring dismiss mercenaries (forcing gear to be banked), clear them, or park them until the character levels back up?
+3. **All-Rare Trial implementation (M3):** Confirm whether we add a tiny general `UpgradeToRare` hook to `LocalExile` `PackScale` (cleanest, benefits any mod) or handle promotion inside the mod via `AreaPopulated`.
+4. **Stock-client boundary (M3/M5):** Confirm where chat fallback stops (likely kept for Prestige + basic Trial opt-in/status; LECE required for Ascensionless browsing/drafting and Seals UI).
+
+## Keeping this roadmap current
+
+When a milestone starts, mark it active here and record any design decisions that change its acceptance checks. When a milestone ships, link its release tag, summarize what was verified (tests + live Predictive/Lockstep checks), and carry remaining gaps forward. Keep current commands, settings, and upgrade notes in [mods/prestige/README.md](../../mods/prestige/README.md).
