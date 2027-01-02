@@ -4,7 +4,7 @@
 The [Exiled Ascension guide](../../mods/prestige/README.md) covers the 0.4.0 candidate and the upgrade warning for Prestige Rebirth characters.
 Everything below Milestone 1 describes planned behavior; milestone order and tuning values can change as dependencies and playtests clarify what feels best.
 
-The vision is an **Ascension WoW–inspired meta-progression and challenge suite for Path of Exile**, delivered as **one modular mod** (`id: "prestige"`, display name **Exiled Ascension**) that works in **any league** (Standard, Allflame, SSF, Hardcore, or custom league sets). Every major system—Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals—has an **independent toggle** in settings, **in-game NPCs and UI**, and **per-character opt-in** so players who ignore the NPCs play the base game untouched.
+The vision is an **Ascension WoW–inspired meta-progression and challenge suite for Path of Exile**, delivered as **one modular mod** (`id: "prestige"`, display name **Exiled Ascension**) that works across **any softcore non-Ruthless league** (Standard, Allflame, SSF, or custom league sets). Every major system—Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals—has an **independent toggle** in settings, **in-game NPCs and UI**, and **per-character opt-in** so players who ignore it play the base game untouched.
 
 ## What ships today (`0.3.4`)
 
@@ -19,8 +19,8 @@ The vision is an **Ascension WoW–inspired meta-progression and challenge suite
 ## Confirmed design pillars
 
 1. **One mod, modular toggles.** Keep Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals inside this single mod. Each pillar can be switched on or off independently in Waypoint settings.
-2. **Works in any league.** Switch to `"leagues": "all"` and drop the incomplete `Prestige Rebirth` league so players can layer these systems onto Standard, Allflame, SSF, Hardcore, or modded leagues without maintaining a separate league definition.
-3. **Opt-in from the very first zone.** Place NPCs right on the **Twilight Strand** (`1_1_1`, beside the waking area before the first fight) for level-1 opt-ins like Trials and Ascensionless/Draft, alongside town/Karui Shores/hideout NPCs for Prestige, Book of Lives, and Heirlooms.
+2. **Works in any softcore non-Ruthless league.** Run with `"leagues": "all"` (no separate `Prestige Rebirth` league) so players can layer Exiled Ascension onto Standard, Allflame, SSF, or modded leagues—while excluding **Hardcore** and **Ruthless**, which clash with multi-life Prestige, Heirlooms, and Trials.
+3. **Character-create opt-in & first-zone access.** Expose **Exiled Ascension** as a character-creation mode checkbox alongside HC/SSF/Ruthless (mutually exclusive with Hardcore and Ruthless; compatible with SSF). Opted-in characters meet NPCs right on the **Twilight Strand** (`1_1_1`, beside the waking spot before the first fight) for level-1 Trials and Ascensionless/Draft, while existing softcore non-Ruthless characters keep a **hybrid Prestige-only opt-in** at Navali in Karui Shores.
 4. **In-game NPCs and LECE UI for everything.** Clicking an NPC opens an interactive in-game window (tabs, cards, reward pickers, confirmation dialogs, HUD toasts, and character-sheet badges) using supported LECE APIs (`rawAccess: false`).
 5. **Best-effort stock-client support.** Keep chat commands working without LECE wherever reasonable (such as `/prestige` and basic Trial status/opt-in), while allowing UI-heavy features (such as cross-class Ascendancy browsing and drafting) to require LECE if a chat fallback becomes an impractical chore.
 
@@ -33,7 +33,7 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 | # | Milestone | Acceptance check | Depends on |
 |---|---|---|---|
 | 1 | [League-anywhere foundation & test harness](#milestone-1-in-detail) · **Verified locally** | Install in Standard or Allflame with no league setup, run `dotnet test` cleanly across the test suite, and retire a modern character cleanly with zero leaked weapon-set/skill/summon state, Atlas jewels kept, and hired mercenaries parked in reserve. | `0.3.4` |
-| 2 | [In-game NPCs & Chronicler UI](#milestone-2-in-detail) | Talk to NPCs on the Twilight Strand, Lioneye's Watch, and Karui Shores to open a real LECE window showing rank, eligibility, reward choices, confirmation, and a browsable Book of Lives. Stock client keeps `/prestige` chat fallback. | 1 |
+| 2 | [Character-create mode, in-game NPCs & Chronicler UI](#milestone-2-in-detail) | Select **Exiled Ascension** on Character Create (mutually exclusive with Hardcore and Ruthless; SSF allowed; HC/Ruthless blocked on the server), see NPCs on Twilight Strand (opted-in characters), Lioneye's Watch, and Karui Shores, and use a real LECE window for rank, eligibility, rewards, confirmation, and Book of Lives. Existing softcore non-Ruthless characters can still opt in to Prestige-only at Navali; stock client keeps `/prestige` chat fallback. | 1 |
 
 ### Challenges & meta-progression
 
@@ -71,16 +71,20 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 
 ## Milestone 2 in detail
 
-**Give every system a physical home in Wraeclast and a clean in-game UI.**
+**Add the Character-Create Exiled Ascension mode (excluding Hardcore and Ruthless), give every system a physical home in Wraeclast, and ship a clean in-game UI.**
 
+- **Character-create mode & HC/Ruthless exclusion (addresses M1's open `"leagues": "all"` scope):**
+  - **Server-side league guard:** Block Hardcore and Ruthless leagues (`league.Hardcore`, `league.HardMode` / `ruthless` form) from Exiled Ascension features (Prestige, Trials, Ascensionless) while keeping SSF fully supported. Characters who previously died in Hardcore and migrated into a softcore league remain eligible in their softcore league.
+  - **LECE Character-Create checkbox (`RegisterLeagueCardMode` + `IPreGameService.CharacterCreating`):** Inject an **Exiled Ascension** mode checkbox into softcore non-Ruthless league cards (`LeagueFilter` omits dedicated Hardcore cards such as `Hardcore Allflame`), pass the selection through `CreateCharacter` into `GameEvents.CharacterCreated`, and enforce two-way mutual exclusion with the Hardcore and Ruthless checkboxes (ticking Exiled Ascension makes HC and Ruthless unclickable, and ticking HC or Ruthless makes Exiled Ascension unclickable; SSF stays clickable).
+  - **Hybrid rule for existing characters:** Fresh characters created with the Exiled Ascension flag (or opting in at level 1 on Twilight Strand without LECE) unlock every enabled pillar (Prestige, Trials, Heirlooms, Ascensionless/Draft, Seals). Existing softcore non-Ruthless characters created without the flag see no Twilight Strand clutter and can still opt in to **Prestige-only** at Navali in Karui Shores (never retroactive Trials or Ascensionless).
 - **NPC placement:**
-  - **Twilight Strand (`1_1_1`):** Spawn a safe, non-blocking **Herald / Chronicler envoy** right near the waking spot (before the dying exile and first zombie) so brand-new and freshly rebirthed characters can open the mod window immediately.
+  - **Twilight Strand (`1_1_1`):** For Exiled Ascension characters (and level-1 stock-client opt-in), spawn a safe, non-blocking **Herald / Chronicler envoy** right near the waking spot (before the dying exile and first zombie) so brand-new and freshly rebirthed characters can open the mod window immediately.
   - **Lioneye's Watch (`1_1_town`) & Karui Shores (`2_11_endgame_town`):** Place **Navali, the Chronicler** (plus Trial/Ascension tabs on one shared Chronicler hub or paired NPCs) beside the waypoint; optionally allow inviting them to hideouts later.
 - **LECE Hub Window (`rawAccess: false`):**
   - Clean tabbed window: **Overview / Prestige**, **Book of Lives** (paginated history with rank, level, ascendancy, reward, and Trial stamps), and placeholder/live tabs for enabled pillars.
   - Visual reward selection, live checklist of unmet requirements (Kitava, level, unbanked item), and a two-step confirmation dialog instead of typing `/prestige choose` + `/prestige confirm`.
   - HUD toast notifications (`IToastService`) on milestone unlock, Trial completion/failure, and Prestige readiness.
-- **Stock-client fallback:** Keep `/prestige` chat commands functional for players without LECE; ensure disabling the UI or running without LECE degrades cleanly.
+- **Stock-client fallback:** Keep `/prestige` chat commands functional for players without LECE (including level-1 opt-in on Twilight Strand before level 2); ensure disabling the UI or running without LECE degrades cleanly.
 
 ## Milestone 3 in detail
 
@@ -133,9 +137,10 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 
 ## Open decisions to settle before their milestone starts
 
-1. **All-Rare Trial implementation (M3):** Confirm whether we add a tiny general `UpgradeToRare` hook to `LocalExile` `PackScale` (cleanest, benefits any mod) or handle promotion inside the mod via `AreaPopulated`.
-2. **Stock-client boundary (M3/M5):** Confirm where chat fallback stops (likely kept for Prestige + basic Trial opt-in/status; LECE required for Ascensionless browsing/drafting and Seals UI).
-3. **Scaling Mercenary gear rules (M4):** Decide whether a scaled-down mercenary's endgame gear also scales down smoothly with them or stays inactive until the mercenary levels back up to its requirements.
+1. **League-card mutual exclusion hook (M2):** Confirm whether two-way disabling between Exiled Ascension and the stock Hardcore/Ruthless checkboxes works reliably across English and Chinese clients via `LeagueOverlayFilled`, or warrants adding a small `IsEnabled` / `ConflictsWith` helper in `LocalExile-ClientExtender`.
+2. **All-Rare Trial implementation (M3):** Confirm whether we add a tiny general `UpgradeToRare` hook to `LocalExile` `PackScale` (cleanest, benefits any mod) or handle promotion inside the mod via `AreaPopulated`.
+3. **Stock-client boundary (M3/M5):** Confirm where chat fallback stops (likely kept for Prestige + basic Trial opt-in/status; LECE required for Ascensionless browsing/drafting and Seals UI).
+4. **Scaling Mercenary gear rules (M4):** Decide whether a scaled-down mercenary's endgame gear also scales down smoothly with them or stays inactive until the mercenary levels back up to its requirements.
 
 ## Keeping this roadmap current
 
