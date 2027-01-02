@@ -238,6 +238,27 @@ public class BotOwnershipTests
     }
 
     [Fact]
+    public void A_bot_that_outgrew_its_gear_in_a_party_gets_new_gear_after_a_restart()
+    {
+        using var world = new World();
+        var bot = MakeBot("Example", Endgame, 95);
+        byte[] Worn() => [.. CharacterSaves.Load("Example")!.Inventories.Values.SelectMany(i => i).Select(i => i.Item.ItemLevel)];
+        Assert.All(Worn(), level => Assert.Equal(95, level));
+        // A party saves what it earned as experience only. At 100 no later level would bring new gear.
+        CharacterSaves.Write("Example", CharacterSaves.Load("Example")! with { Experience = CharacterStats.ExperienceFor(100) });
+        File.WriteAllText(world.State, JsonSerializer.Serialize(new[] { Entry(bot) }));
+        var director = world.Director();
+        world.Run(director, () =>
+        {
+            var resumed = Assert.Single(director._bots);
+            director.Step(resumed, DateTime.MinValue, []);
+            Assert.Equal((100, 100), (resumed.Level, resumed.GearLevel));
+        });
+        Assert.All(Worn(), level => Assert.Equal(100, level));
+        Assert.Equal(CharacterStats.ExperienceFor(100), CharacterSaves.Load("Example")!.Experience);
+    }
+
+    [Fact]
     public void A_new_bot_never_takes_a_name_someone_has_or_had_a_save_under()
     {
         using var world = new World();

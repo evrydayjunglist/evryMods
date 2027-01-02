@@ -713,8 +713,10 @@ sealed partial class BotDirector
         int level = Math.Clamp(character.Level, 1, 100);
         // The levels it gained in a party since its last quest are in its experience only.
         while (level < 100 && save?.Experience >= CharacterStats.ExperienceFor(level + 1)) level++;
-        (bot.Level, bot.GearLevel) = (level, level);
-        if (save is not null) bot.Gear = GearOf(save.Inventories);
+        bot.Level = level;
+        // Each item of a build has the level the build was made for, and every build has a weapon (row 2).
+        if (save is not null)
+            (bot.Gear, bot.GearLevel) = (GearOf(save.Inventories), save.Inventories.GetValueOrDefault((byte)2)?.FirstOrDefault()?.Item.ItemLevel ?? 0);
         if (bot.Leader is null)
         {
             if (!string.IsNullOrWhiteSpace(character.LastTown) && character.LastTown != bot.Town)
