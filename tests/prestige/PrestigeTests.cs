@@ -24,7 +24,8 @@ public sealed class PrestigeTests
     {
         string[] keys = ["inventory.weaponSet", "Game.SkillBar.Unassigned.Set2", "Game.SkillBar.AttackInPlace.Set2",
             "Game.SkillBar.Mask52.Set2", "Game.EnergyBlade", "Game.AnimatedGuardianEquipment", "Game.SpectreBank",
-            "passives.free_reset", "passives.recovery.v1", "Game.Golems", "Game.SummonedMinions", "Game.SkillBar.Unassigned"];
+            "passives.free_reset", "passives.recovery.v1", "Game.Golems", "Game.SummonedMinions", "Game.SkillBar.Unassigned",
+            "Game.CraftedAspects", "Game.CooldownTriggers", VendorStock.Key("Metadata/NPC/Act1/Nessa", "Standard")];
         var data = keys.ToDictionary(key => key, _ => "1");
         var fresh = PrestigeRetirement.NewLife(new([], ModuleData: data), new([]), new());
         Assert.Empty(keys.Intersect(fresh.ModuleData!.Keys));

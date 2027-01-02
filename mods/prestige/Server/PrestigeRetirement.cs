@@ -217,7 +217,10 @@ public static class PrestigeRetirement
                      "Game.SummonedMinions", "Game.SkillBar.Unassigned", "inventory.weaponSet",
                      "Game.SkillBar.Unassigned.Set2", "Game.SkillBar.AttackInPlace.Set2", "Game.SkillBar.Mask52.Set2",
                      "Game.EnergyBlade", "Game.AnimatedGuardianEquipment", "Game.SpectreBank",
-                     "passives.free_reset", "passives.recovery.v1" })
+                     "passives.free_reset", "passives.recovery.v1", "Game.CraftedAspects", "Game.CooldownTriggers" })
+            moduleData.Remove(key);
+        // Campaign vendors only restock above the level that rolled their offers.
+        foreach (string key in moduleData.Keys.Where(key => key.StartsWith("vendors.stock.", StringComparison.Ordinal)).ToArray())
             moduleData.Remove(key);
         if (moduleData.TryGetValue(MercenaryRoster, out var json))
         {
