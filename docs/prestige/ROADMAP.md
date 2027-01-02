@@ -1,10 +1,10 @@
-# Prestige roadmap
+# Exiled Ascension (`prestige`) roadmap
 
-**Released through `0.3.4` · Milestone 1 (League-anywhere foundation & test harness) next.**
-The [Prestige guide](../../mods/prestige/README.md) describes what ships today.
+**Released through `0.3.4` · Milestone 1 (League-anywhere foundation & test harness) in progress.**
+The [Exiled Ascension guide](../../mods/prestige/README.md) describes what ships today.
 Everything below Milestone 1 describes planned behavior; milestone order and tuning values can change as dependencies and playtests clarify what feels best.
 
-The vision is an **Ascension WoW–inspired meta-progression and challenge suite for Path of Exile**, delivered as **one modular mod** that works in **any league** (Standard, Allflame, SSF, Hardcore, or custom league sets). Every major system—Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals—has an **independent toggle** in settings, **in-game NPCs and UI**, and **per-character opt-in** so players who ignore the NPCs play the base game untouched.
+The vision is an **Ascension WoW–inspired meta-progression and challenge suite for Path of Exile**, delivered as **one modular mod** (`id: "prestige"`, display name **Exiled Ascension**) that works in **any league** (Standard, Allflame, SSF, Hardcore, or custom league sets). Every major system—Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals—has an **independent toggle** in settings, **in-game NPCs and UI**, and **per-character opt-in** so players who ignore the NPCs play the base game untouched.
 
 ## What ships today (`0.3.4`)
 
@@ -32,7 +32,7 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 
 | # | Milestone | Acceptance check | Depends on |
 |---|---|---|---|
-| 1 | [League-anywhere foundation & test harness](#milestone-1-in-detail) · **Next** | Install in Standard or Allflame with no league setup, run `dotnet test` cleanly across Prestige's test suite, and retire a modern character cleanly with zero leaked weapon-set/skill/summon state. | `0.3.4` |
+| 1 | [League-anywhere foundation & test harness](#milestone-1-in-detail) · **In progress** | Install in Standard or Allflame with no league setup, run `dotnet test` cleanly across the test suite, and retire a modern character cleanly with zero leaked weapon-set/skill/summon state, Atlas jewels kept, and hired mercenaries parked in reserve. | `0.3.4` |
 | 2 | [In-game NPCs & Chronicler UI](#milestone-2-in-detail) | Talk to NPCs on the Twilight Strand, Lioneye's Watch, and Karui Shores to open a real LECE window showing rank, eligibility, reward choices, confirmation, and a browsable Book of Lives. Stock client keeps `/prestige` chat fallback. | 1 |
 
 ### Challenges & meta-progression
@@ -40,7 +40,7 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 | # | Milestone | Acceptance check | Depends on |
 |---|---|---|---|
 | 3 | [Trials (Challenge Modes)](#milestone-3-in-detail) | Opt into one or more Trials on the Twilight Strand at level 1 (or upon rebirth), play with live world/rule changes (All-Magic, All-Rare, Nightmare, Ironman/No-Stash), see active Trial badges, and earn Book of Lives stamps + rewards on completion. | 2 |
-| 4 | [Heirlooms & signature milestones](#milestone-4-in-detail) | Hit the rank-5 Heirloom milestone and claim a scaling Heirloom item that levels up with the character across lives; hit the first level-100 requirement milestone and claim its signature reward; choose expanded Prestige perks. | 2, 3 |
+| 4 | [Heirlooms, scaling companions & milestones](#milestone-4-in-detail) | Hit the rank-5 Heirloom milestone and claim a scaling Heirloom item that levels up with the character across lives; optionally scale hired mercenaries down and level them back up with your rebirth; hit the first level-100 requirement milestone and claim its signature reward; choose expanded Prestige perks. | 2, 3 |
 
 ### Classless freedom & build twists
 
@@ -53,19 +53,17 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 
 **Make Prestige clean, self-tested, and playable in any league before building new systems on top.**
 
-1. **Switch to `"leagues": "all"` and remove `Leagues/Prestige Rebirth/`.**
-   - Update `mod.json` to `"leagues": "all"` and remove the incomplete `Leagues/Prestige Rebirth/` folder.
-   - Document clearly in `README.md` that players upgrading from `0.3.4` with characters in `Prestige Rebirth` should migrate or finish them before upgrading (removing a league folder leaves characters in that league unenterable until migrated).
+1. **Switch to `"leagues": "all"`, rename display name to `Exiled Ascension`, and remove `Leagues/Prestige Rebirth/`.**
+   - Keep `id: "prestige"` for seamless Waypoint upgrades and existing `prestige.history.v1` saves; set display `name` to `"Exiled Ascension"`, `version` to `"0.4.0"`, and `"leagues": "all"`.
+   - Remove the incomplete `Leagues/Prestige Rebirth/` folder and document clearly in `README.md` that players upgrading from `0.3.4` with characters in `Prestige Rebirth` should migrate or finish them first (removing a league folder leaves characters in that league unenterable until migrated).
 2. **Fix character-reset drift against current LocalExile.**
    - Clear newer per-life `ModuleData` keys in `NewLife()`: `inventory.weaponSet`, `Game.SkillBar.Unassigned.Set2`, `Game.SkillBar.AttackInPlace.Set2`, `Game.SkillBar.Mask52.Set2`, `Game.EnergyBlade`, `Game.AnimatedGuardianEquipment`, `Game.SpectreBank`, and `passives.free_reset`.
-   - Handle `PlayerInventories.AnimatedGuardianEquipment` (row 24) explicitly during inventory refusal/reset.
-   - Resolve the two open carry-over rules with explicit behavior and tests:
-     - **Atlas jewels (row 23):** Exclude Atlas jewel slots (`IsAtlasJewelSlot`) from the retirement refusal and preserve them across reset so Atlas progression truly carries forward intact.
-     - **Mercenaries (rows 95–97, 107 + `MercenaryRoster`):** Decide whether retiring requires dismissing/unequipping mercenaries, clears the mercenary roster on rebirth, or leaves mercenaries parked until the character reaches their level.
+   - **Atlas jewels (row 23):** Exclude Atlas jewel slots (`IsAtlasJewelSlot`) from the retirement refusal and preserve them across reset so Atlas progression carries forward intact.
+   - **Mercenaries (parked in M1):** Leave permanent hired mercenaries (slots `0..2`, inventory rows `95..97`) and their equipped gear safely in reserve. On retirement, un-invite any active follower (`InvitedKey = null`, `InvitedBeforeTemporary = null`) and drop any temporary slot-3 recruit (`Slots["3"]` + row `107`). LocalExile's built-in `mercenaryLevel <= playerLevel + 20` rule keeps over-leveled mercenaries out of combat until the character catches up.
 3. **Wire up automated tests and fix hot-path nits.**
-   - Add `tests/prestige/Prestige.Tests.csproj` (mirroring `tests/playerbots/PlayerBots.Tests.csproj`) converting/hosting all 5 server test suites so `dotnet test` runs in seconds, plus new regression tests for the M1 fixes.
-   - Remove the redundant `new Dictionary<uint, int>(sources)` allocation in `PrestigeBonuses.cs`, avoid locking `CaptionGate` every frame in `PrestigePanel.OnFrame` when closed/idle, and clean up dead code (`PrestigeMod.cs:150`).
-   - Prepare LECE SDK `1.9.0` support (and add its SHA-256 entry to `.github/workflows/release.yml`) so M2 can use newer SDK UI and toast APIs.
+   - Add `tests/prestige/Prestige.Tests.csproj` (mirroring `tests/playerbots/PlayerBots.Tests.csproj`) hosting all server test suites + M1 regression tests so `dotnet test` runs in seconds.
+   - Mutate `sources` in place in `PrestigeBonuses.cs` instead of copying the dictionary on every stat build, stop taking `lock (CaptionGate)` on every frame in `PrestigePanel.OnFrame` once language detection settles, and remove dead code (`PrestigeMod.cs`).
+   - Add LECE SDK `1.9.0` to `.github/workflows/release.yml` so M2 can adopt newer SDK UI and toast APIs without CI lag.
 
 ## Milestone 2 in detail
 
@@ -89,15 +87,16 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
   - **All-Magic World (Blue):** Every ordinary pack upgrades to Magic via `GameHooks.AreaPackScale` (`UpgradeToMagic = int.MaxValue`), with tuned XP/drop bonus.
   - **All-Rare World (Yellow):** Every ordinary pack upgrades to Rare (requires verifying or adding a small general `UpgradeToRare` field on `PackScale` in LocalExile, or promoting spawns cleanly in `AreaPopulated`).
   - **Nightmare:** Monsters gain extra life, damage, and speed (`MonsterSpawnStats` / `IncomingDamage`) with boosted loot/XP (`Drops` / `Experience`).
-  - **Ironman / Self-Found Trial:** Blocks stash access, vendor crafting/buying, and crafting bench until the Trial completes—preventing shared Standard stashes from trivializing the run.
+  - **Ironman / Self-Found Trial:** Blocks stash access, vendor crafting/buying, crafting bench, and mercenary invites/gear swaps until the Trial completes—preventing shared Standard stashes or parked mercenaries from trivializing the run.
   - **One-Life (Hardcore Trial):** Softcore characters can opt into a single-death Trial (`PlayerDeath`) without leaving their league; dying fails the Trial instead of deleting the character.
 - **Stacking & completion:** Allow stacking compatible Trials (e.g., All-Magic + Ironman) for higher Prestige credit, unique Book of Lives stamps, HUD/C-panel badges, and unlocks for Milestones 4–6.
 
 ## Milestone 4 in detail
 
-**Make Prestige ranks and milestones feel rewarding across multiple lives.**
+**Make Prestige ranks, companions, and milestones feel rewarding across multiple lives.**
 
 - **Heirlooms (Rank 5 milestone):** Claimable through Navali's UI once earned. A Prestige Heirloom item scales its base stats/tier smoothly as the character levels from 1 to endgame (recalculated safely without corrupting normal items), carries distinct Relic/Foil visual presentation, and stays bound to the character/account across rebirths (exempt from the unbanked-item refusal or kept in an Heirloom rack).
+- **Scaling Mercenaries:** Let hired permanent mercenaries optionally scale down to the rebirthed character's level and grow back up alongside them across the new life (replacing M1's simple parked-in-reserve rule when enabled, with clean handling for over-leveled gear on the mercenary).
 - **Level-100 requirement milestone:** Deliver a concrete signature reward on the first retirement whose *requirement* is 100 (e.g., extra Heirloom slot, bonus Prestige pick budget, cosmetic/portrait recognition, or Draft reroll perk).
 - **Expanded Prestige perks:** Keep the existing Life / Mana / Movement Speed / Gold picks and add optional, tunable rebirth perks (such as a modest per-rank leveling XP bonus like Ascension WoW, or bonus Trial reroll charges) while avoiding runaway power creep that trivializes early acts.
 
@@ -130,10 +129,9 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 
 ## Open decisions to settle before their milestone starts
 
-1. **Display name vs mod `id`:** Keep `id: "prestige"` in `mod.json` and release tags (`prestige-v*`) so Waypoint upgrades and existing `prestige.history.v1` saves stay seamless, while optionally updating the user-facing `name` (e.g., `"Prestige & Trials"` or `"Exile Ascension"`) once M2/M3 land—or decide if you want a full rename before M1.
-2. **Mercenaries on retirement (M1):** Should retiring dismiss mercenaries (forcing gear to be banked), clear them, or park them until the character levels back up?
-3. **All-Rare Trial implementation (M3):** Confirm whether we add a tiny general `UpgradeToRare` hook to `LocalExile` `PackScale` (cleanest, benefits any mod) or handle promotion inside the mod via `AreaPopulated`.
-4. **Stock-client boundary (M3/M5):** Confirm where chat fallback stops (likely kept for Prestige + basic Trial opt-in/status; LECE required for Ascensionless browsing/drafting and Seals UI).
+1. **All-Rare Trial implementation (M3):** Confirm whether we add a tiny general `UpgradeToRare` hook to `LocalExile` `PackScale` (cleanest, benefits any mod) or handle promotion inside the mod via `AreaPopulated`.
+2. **Stock-client boundary (M3/M5):** Confirm where chat fallback stops (likely kept for Prestige + basic Trial opt-in/status; LECE required for Ascensionless browsing/drafting and Seals UI).
+3. **Scaling Mercenary gear rules (M4):** Decide whether a scaled-down mercenary's endgame gear also scales down smoothly with them or stays inactive until the mercenary levels back up to its requirements.
 
 ## Keeping this roadmap current
 
