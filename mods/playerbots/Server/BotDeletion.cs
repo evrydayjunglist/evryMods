@@ -26,7 +26,7 @@ sealed partial class BotDirector
         string? why;
         // Hold the connection lock through the commit and cache cleanup so a checkpoint cannot race them.
         try { why = Saves.Db.Read(() => Delete(next, end)); }
-        catch (Exception error) { why = $"it could not be deleted: {error.Message}"; }
+        catch (Exception error) { why = $"its deletion did not finish: {error.Message}"; }
         lock (_bots)
         {
             _extra.Remove(next);

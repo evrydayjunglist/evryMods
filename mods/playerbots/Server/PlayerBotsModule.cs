@@ -14,12 +14,19 @@ public sealed class PlayerBotsModule : IModule
     // One director for the process: a hot reload loads this assembly again, and the old one's bots must go first.
     const string Running = "LocalExile.PlayerBots.Stop";
 
+    // Versions up to 1.1.1 had these. Waypoint keeps their values in the file but does not show them.
+    static readonly string[] OldSettings = ["mcpEnabled", "mcpLeaseSeconds", "mcpPort"];
+
     // The host replaces bad values with defaults. A typo in "keep" must never turn into permission to delete.
     internal static BotSettings ReadSettings(string folder, string? values, Action<string> log)
     {
         var schema = ModSettings.Parse(File.ReadAllText(Path.Combine(folder, ModSettings.FileName)));
         bool valid = true;
-        var merged = ModSettings.Merge(schema, values, message => { valid = false; log(message); });
+        var merged = ModSettings.Merge(schema, values, message =>
+        {
+            valid &= OldSettings.Any(name => message.StartsWith($"setting {name} is no longer used"));
+            log(message);
+        });
         var settings = ModSettings.Bound<BotSettings>(merged);
         if (valid) return settings;
         log("bots: keeping extra bots until the settings are corrected");

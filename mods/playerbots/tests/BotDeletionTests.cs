@@ -397,7 +397,7 @@ public class BotDeletionTests
             var director = world.Director(max: 0, extra: "delete");
             world.Run(director, () => DeleteAll(director));
             Assert.Equal(before, Everything());
-            Assert.Contains(world.Said, line => line.Contains("could not be deleted"));
+            Assert.Contains(world.Said, line => line.Contains("its deletion did not finish"));
             Assert.Contains("Example", File.ReadAllText(world.State));
         }
         finally { Saves.FailWrite = null; Saves.Db.BeforeCommit = beforeCommit; }
@@ -431,6 +431,7 @@ public class BotDeletionTests
         world.Run(director, () => { Assert.Empty(director._bots); DeleteAll(director); });
         Assert.Equal(extra == "keep", Store.GetAccount(bot.AccountId) is not null);
         Assert.Equal(extra == "keep" ? 1 : 0, World.Count("SELECT count(*) FROM meta WHERE key LIKE 'playerbots/deleting/%'"));
+        Assert.Equal(extra == "keep", world.Said.Any(line => line.Contains("extraBots is keep")));
         Assert.Equal(person, Store.GetAccount(person.Id));
     }
 
@@ -450,6 +451,22 @@ public class BotDeletionTests
         world.Run(director, () => DeleteAll(director));
         Assert.Equal(stashes, Everything().Where(row => row.Contains("лада")));
         Assert.Equal(personIsThere, Store.GetAccount(bot.AccountId) is not null);
+    }
+
+    [Fact]
+    public void Deleting_a_bot_leaves_the_stash_and_village_of_a_name_in_other_letters()
+    {
+        using var world = new World();
+        Bot[] bots = [MakeBot("Лада"), MakeBot("Example")];
+        // What persons' accounts that are gone left.
+        foreach (string key in new[] { "лада_bot", "guild:лада_bot (Gone)" }) Saves.PutStash(key, new([], Gold: 50));
+        Sql("INSERT INTO village_towns (account, league) VALUES ('example_BOT', 'Standard')");
+        List<string> Left() => Everything().Where(row => row.Contains("лада") || row.Contains("example_BOT")).ToList();
+        var before = Left();
+        var director = world.Director(max: 0, extra: "delete");
+        world.Run(director, () => DeleteAll(director));
+        Assert.Equal(before, Left());
+        Assert.All(bots, bot => Assert.Null(Store.GetAccount(bot.AccountId)));
     }
 
     [Fact]
@@ -507,6 +524,10 @@ public class BotDeletionTests
     [Theory]
     [InlineData(null, "delete")]
     [InlineData("""{"maxBots":0}""", "delete")]
+    [InlineData("""{"maxBots":0,"mcpEnabled":true,"mcpPort":1,"mcpLeaseSeconds":5}""", "delete")]
+    [InlineData("""{"maxBots":0,"mcpPort ":1}""", "keep")]
+    [InlineData("""{"extraBots":"keepp","mcpEnabled":true}""", "keep")]
+    [InlineData("""{"maxBots":0,"extraBot":"keep"}""", "keep")]
     [InlineData("""{"maxBots":0,"extraBots":"keep"}""", "keep")]
     [InlineData("""{"maxBots":0,"extraBots":"keepp"}""", "keep")]
     [InlineData("""{"maxBots":-1}""", "keep")]

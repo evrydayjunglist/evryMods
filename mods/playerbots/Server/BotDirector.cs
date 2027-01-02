@@ -221,9 +221,10 @@ sealed partial class BotDirector
             if (character is null && entry is not null) character = _accounts.GetCharacter(entry.CharacterId);
             if (character is null)
             {
-                if (IsBot(account) && DeletesExtra && Saves.Db.GetMeta(PendingDeletion(account.Id)) == account.Name)
-                    _extra.Add(new(account.Id, Guid.Empty, account.Name, "-", default, 0, 0, 0));
-                else if (IsBot(account)) Report(account.Name, "-", "no confirmed deletion for this empty account");
+                if (!IsBot(account)) continue;
+                if (Saves.Db.GetMeta(PendingDeletion(account.Id)) != account.Name) Report(account.Name, "-", "no confirmed deletion for this empty account");
+                else if (DeletesExtra) _extra.Add(new(account.Id, Guid.Empty, account.Name, "-", default, 0, 0, 0));
+                else Report(account.Name, "-", "its deletion did not finish, and extraBots is keep");
                 continue;
             }
             bool elsewhere = !InLeague(character.League);
