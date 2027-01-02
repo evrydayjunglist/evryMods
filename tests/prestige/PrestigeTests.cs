@@ -32,6 +32,17 @@ public sealed class PrestigeTests
         Assert.Equal(keys.Length, data.Count);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("{}", false)]
+    [InlineData("""{"3":{}}""", true)]
+    public void GuardianGearIsWarnedAboutOnlyWhenWorn(string? gear, bool warned)
+    {
+        var data = gear is null ? null : new Dictionary<string, string> { ["Game.AnimatedGuardianEquipment"] = gear };
+        CharacterSaves.Write("GuardianTestWitch", new([], ModuleData: data));
+        Assert.Equal(warned, PrestigeRetirement.LosesGuardianGear("GuardianTestWitch"));
+    }
+
     [Fact]
     public void NewLifeParksPermanentHiresAndRemovesTemporaryRecruit()
     {

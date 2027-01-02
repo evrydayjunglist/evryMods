@@ -117,6 +117,8 @@ public sealed class PrestigeMod : IMod, IDisposable
         await Reply(player, zh
             ? $"转生等级 {rank + 1}：{description}。确认后将结束本次游戏，并重置你的等级、经验、剧情进度与构筑；重新选择同一角色即可再次开始。仓库、传送点与生命之书会保留。"
             : $"Rank {rank + 1}: {description}. Confirming ends this session and resets your level, XP, campaign and build. Select the same character to begin again. Your stash, waypoints and Book of Lives carry forward.");
+        if (PrestigeRetirement.LosesGuardianGear(name))
+            await Reply(player, zh ? "警告：你的幻化守卫所穿戴的物品将永久丢失，无法取回。" : "Warning: the items worn by your Animated Guardian will be lost for good. They cannot be taken back.");
         await Reply(player, settings.AllowChatConfirmation
             ? zh ? "到卡鲁海岸与娜瓦莉对话，或输入 /prestige confirm 完成转生。/prestige cancel 可保留本周目。" : "Speak to Navali in Karui Shores or type /prestige confirm to retire. /prestige cancel keeps this life."
             : zh ? "请到卡鲁海岸与娜瓦莉对话完成转生。/prestige cancel 可保留本周目。" : "Speak to Navali in Karui Shores to retire. /prestige cancel keeps this life.");

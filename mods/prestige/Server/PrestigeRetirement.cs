@@ -12,6 +12,7 @@ public static class PrestigeRetirement
     const string SkipInPreviousLife = "prestige.previousCampaignSkip";
 
     const string MercenaryRoster = "mercenary.roster";
+    const string GuardianGear = "Game.AnimatedGuardianEquipment";
 
     // Servers before 0.10 have only character sockets. Keep their bank check for every jewel.
     static readonly Func<PassiveTree, int, bool>? AtlasSlot = typeof(PassiveTree)
@@ -21,6 +22,10 @@ public static class PrestigeRetirement
 
     public static PrestigeHistory History(string character) =>
         PrestigeRules.Read(CharacterSaves.ModuleData(character, PrestigeRules.Key));
+
+    /// <summary>The Guardian's items cannot be taken back, so retirement can only warn about them.</summary>
+    internal static bool LosesGuardianGear(string character) =>
+        CharacterSaves.ModuleData(character, GuardianGear) is not (null or "" or "{}");
 
     public static bool HasEarnedKitava(CharacterSaves.Save save) =>
         save.QuestFlags?.Contains(Quests.EndGameAvailable) == true &&
@@ -216,7 +221,7 @@ public static class PrestigeRetirement
         foreach (string key in new[] { ImportedProgress.BanditKey, ImportedProgress.PointsKey, "Game.Golems",
                      "Game.SummonedMinions", "Game.SkillBar.Unassigned", "inventory.weaponSet",
                      "Game.SkillBar.Unassigned.Set2", "Game.SkillBar.AttackInPlace.Set2", "Game.SkillBar.Mask52.Set2",
-                     "Game.EnergyBlade", "Game.AnimatedGuardianEquipment", "Game.SpectreBank",
+                     "Game.EnergyBlade", GuardianGear, "Game.SpectreBank",
                      "passives.free_reset", "passives.recovery.v1", "Game.CraftedAspects", "Game.CooldownTriggers" })
             moduleData.Remove(key);
         // Campaign vendors only restock above the level that rolled their offers.
