@@ -117,8 +117,8 @@ The bot is left alone, with the reason in the server console and the log, when:
   failed or cannot be read.
 
 The same reasons keep it from being deleted, except that a bot in another league, one that died in Hardcore or one whose save cannot
-be read is still a bot. One whose character or account got another name is not deleted either, also after a restart. A bot that
-could not be deleted is tried again at every start. A bot account without a character is only reported, unless the mod
+be read is still a bot. One whose account is no longer called `<character name>_bot` is not deleted either, also after a restart.
+A bot that could not be deleted is tried again at every start. A bot account without a character is only reported, unless the mod
 deleted that character itself. You can delete such an account in Waypoint with the servers stopped.
 
 A bot that is left alone keeps its place in `maxBots`, so no new account replaces it, and after a restart the mod looks at it again.
