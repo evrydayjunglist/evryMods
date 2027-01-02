@@ -1,10 +1,10 @@
 # Exiled Ascension
 
-> **Upgrading from Prestige 0.3.4?** Before updating, finish or migrate any characters in **Prestige Rebirth**. If you still play them and cannot migrate, stay on 0.3.4. Version 0.4.0 removes that league. Characters left there become inaccessible until migrated. The update does not move them automatically.
+> **Upgrading from Prestige 0.3.4?** Version 0.4.0 removes the **Prestige Rebirth** league, and LocalExile cannot move its characters to another league. If you still play there, stay on 0.3.4. After updating, the characters, stash and gold in that league remain saved but cannot be opened. Reinstall 0.3.4 to reach them again.
 
 Exiled Ascension works in any league, including Standard, Allflame, SSF, Hardcore and custom leagues. Retirement is optional. Retire an exile with Navali in Karui Shores to start the same character on the Twilight Strand with a new class starter kit. Each retirement earns one rank and a choice of a permanent character bonus or league gold.
 
-Exiled Ascension 0.4.0 keeps the mod ID `prestige` and your Book of Lives. It supports LocalExile 0.7.1-beta through 0.10.0-beta (the full list is in `mod.json`). To install a local package, close the game, stop the servers in Waypoint and extract the zip. Open **Waypoint → Mods → ⋮ → Install from folder…** and select the folder containing `mod.json`, `prestige.dll` and `prestige.Client.dll`. Waypoint installs both parts. Start the game through Waypoint.
+Exiled Ascension 0.4.0 keeps the mod ID `prestige` and your Book of Lives. It supports LocalExile 0.7.1-beta through 0.10.0-beta (the full list is in `mod.json`). To install a local package, close the game, stop the servers in Waypoint and extract the zip. If Prestige is already installed, uninstall it first. Your settings are kept. Open **Waypoint → Mods → ⋮ → Install from folder…** and select the folder containing `mod.json`, `prestige.dll` and `prestige.Client.dll`. Waypoint installs both parts. Start the game through Waypoint.
 
 With LECE 1.6.0 or later enabled on game build 3.29.3d, press **C** (keyboard and mouse) to see **Prestige Rank** between the area name and Life. A broad gold highlight moves slowly across the caption, inspired by the Aureate foil on reliquary items. The number stays steady. It shows **Prestige Rank 0** before your first retirement and reads your completed retirements from the Book of Lives when you enter an area. Players using the standard client can type `/prestige` to see their rank in chat.
 
@@ -19,9 +19,9 @@ With LECE 1.6.0 or later enabled on game build 3.29.3d, press **C** (keyboard an
 
 | Starts over | Carries forward |
 |---|---|
-| Character level and XP, active weapon set, both skill bars, summons, Animate Guardian gear, spectre bank, character passives and mastery choices, ascendancy, campaign quests and rewards, Pantheon choices and Kitava penalties | Name, class, cosmetics, banked items, shared gold, Atlas progression and socketed Atlas jewels, hideout decorations, all discovered campaign waypoints and the Book of Lives |
+| Character level and XP, active weapon set, both skill bars, summons, Animate Guardian gear (lost for good), spectre bank, character vendor stock, character passives and mastery choices, ascendancy, campaign quests and rewards, Pantheon choices and Kitava penalties | Name, class, cosmetics, banked items, shared gold, Atlas progression and socketed Atlas jewels, hideout decorations, all discovered campaign waypoints and the Book of Lives |
 
-**Mercenaries** stay in reserve with their equipment. Invite them again once they are at most 20 levels above you. Retirement dismisses the temporary recruit and removes its gear.
+**Mercenaries** stay in reserve with their equipment. Invite them again once they are at most 20 levels above you and your new build allows a permanent follower, such as with Luminary's Noble Blood. Retirement dismisses the temporary recruit and removes its gear.
 
 **Atlas jewels** can stay in their sockets on servers that recognize Atlas sockets. Older servers treat every passive jewel as a character jewel, so bank them all before retiring.
 
