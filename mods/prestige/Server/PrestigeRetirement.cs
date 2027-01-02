@@ -74,7 +74,7 @@ public static class PrestigeRetirement
             var accounts = new SqliteAccountStore(Saves.Db);
             var record = accounts.GetCharacter(id);
             if (record is null || record.Name != identity.Name || record.League != identity.League ||
-                record.HardcoreDeath is not null || identity.HardcoreDeathRecorded ||
+                !HardcoreDeathRules.CanEnter(record) || identity.HardcoreDeathRecorded ||
                 !(Guid.TryParse(identity.Account, out var accountId) && record.AccountId == accountId ||
                   string.Equals(accounts.GetAccount(record.AccountId)?.Name, identity.Account, StringComparison.OrdinalIgnoreCase)))
                 return (zh ? "角色、所属账号或联盟已变更。" : "The character, owner or league has changed.");
