@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GameServer.Core;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
@@ -9,6 +10,14 @@ public static class PrestigeRetirement
 {
     const string CampaignSkip = "skip-campaign:applied";
     const string SkipInPreviousLife = "prestige.previousCampaignSkip";
+
+    const string MercenaryRoster = "mercenary.roster";
+
+    // Servers before 0.10 have only character sockets. Keep their bank check for every jewel.
+    static readonly Func<PassiveTree, int, bool>? AtlasSlot = typeof(PassiveTree)
+        .GetMethod("IsAtlasJewelSlot", [typeof(int)])?.CreateDelegate<Func<PassiveTree, int, bool>>();
+
+    static bool IsAtlasJewel(CharacterSaves.SavedPlacement item) => AtlasSlot?.Invoke(Program.Passives, item.X) == true;
 
     public static PrestigeHistory History(string character) =>
         PrestigeRules.Read(CharacterSaves.ModuleData(character, PrestigeRules.Key));
@@ -161,6 +170,7 @@ public static class PrestigeRetirement
             if (!PersonalInventory(row)) continue;
             foreach (var entry in entries)
             {
+                if (row == PlayerInventories.PassiveJewels && IsAtlasJewel(entry)) continue;
                 var item = entry.Item;
                 var type = catalog.ByHash(item.Type);
                 if (type is null) return (zh ? $"转生前请先将物品栏 {row} 中无法识别的物品存入仓库。" : $"Store the unrecognized item in inventory {row} before retiring.");
@@ -204,12 +214,30 @@ public static class PrestigeRetirement
         else moduleData.Remove(SkipInPreviousLife);
         // Import intentions otherwise replay the previous bandit choice and extra passive points on login.
         foreach (string key in new[] { ImportedProgress.BanditKey, ImportedProgress.PointsKey, "Game.Golems",
-                     "Game.SummonedMinions", "Game.SkillBar.Unassigned" })
+                     "Game.SummonedMinions", "Game.SkillBar.Unassigned", "inventory.weaponSet",
+                     "Game.SkillBar.Unassigned.Set2", "Game.SkillBar.AttackInPlace.Set2", "Game.SkillBar.Mask52.Set2",
+                     "Game.EnergyBlade", "Game.AnimatedGuardianEquipment", "Game.SpectreBank",
+                     "passives.free_reset", "passives.recovery.v1" })
             moduleData.Remove(key);
+        if (moduleData.TryGetValue(MercenaryRoster, out var json))
+        {
+            // Keep permanent hires and unknown fields. An unreadable roster must abort the reset.
+            var roster = JsonNode.Parse(json)?.AsObject() ?? throw new InvalidDataException("Invalid mercenary roster.");
+            roster["InvitedKey"] = null;
+            roster["InvitedBeforeTemporary"] = null;
+            roster["Slots"]?.AsObject().Remove("3");
+            moduleData[MercenaryRoster] = roster.ToJsonString();
+        }
         moduleData[PrestigeRules.Key] = PrestigeRules.Write(history);
 
         // A map device, harvest bench or another mod may be holding items for this character. Keep their ids.
         var inventories = previous.Inventories.Where(pair => !PersonalInventory(pair.Key)).ToDictionary();
+        inventories.Remove(PlayerInventories.MercenaryTemporary);
+        if (previous.Inventories.TryGetValue(PlayerInventories.PassiveJewels, out var jewels))
+        {
+            var atlas = jewels.FindAll(IsAtlasJewel);
+            if (atlas.Count != 0) inventories[PlayerInventories.PassiveJewels] = atlas;
+        }
         var used = inventories.Values.SelectMany(items => items).Select(item => item.Id).ToHashSet();
         uint nextId = 0;
         foreach (var (row, items) in starter.Inventories)

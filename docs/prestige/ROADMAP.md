@@ -1,7 +1,7 @@
 # Exiled Ascension (`prestige`) roadmap
 
-**Released through `0.3.4` · Milestone 1 (League-anywhere foundation & test harness) in progress.**
-The [Exiled Ascension guide](../../mods/prestige/README.md) describes what ships today.
+**Released through `0.3.4` · Milestone 1 (`0.4.0`) verified locally, awaiting release approval.**
+The [Exiled Ascension guide](../../mods/prestige/README.md) covers the 0.4.0 candidate and the upgrade warning for Prestige Rebirth characters.
 Everything below Milestone 1 describes planned behavior; milestone order and tuning values can change as dependencies and playtests clarify what feels best.
 
 The vision is an **Ascension WoW–inspired meta-progression and challenge suite for Path of Exile**, delivered as **one modular mod** (`id: "prestige"`, display name **Exiled Ascension**) that works in **any league** (Standard, Allflame, SSF, Hardcore, or custom league sets). Every major system—Prestige, Trials, Heirlooms, Ascensionless/Draft, and Seals—has an **independent toggle** in settings, **in-game NPCs and UI**, and **per-character opt-in** so players who ignore the NPCs play the base game untouched.
@@ -14,7 +14,7 @@ The vision is an **Ascension WoW–inspired meta-progression and challenge suite
 - **Rewards & safety:** Choose permanent Maximum Life, Maximum Mana, Movement Speed (bounded by per-stat and total pick caps), or scaling league gold. Carried valuables must be banked first; retirement and gold credit commit atomically with rollback on failure.
 - **Placeholder milestones:** The Book of Lives records `HeirloomMilestone` (default rank 5) and `LevelHundredMilestone` (first retirement whose requirement is 100), with payouts deferred.
 - **Language & optional LECE panel:** Server replies support English and Simplified Chinese (`zh-Hans`). With LECE `1.6.0+` (`rawAccess: false`, game build `3.29.3d`), the **C** character sheet displays **Prestige Rank** with an optional Aureate gold shimmer.
-- **Current limits:** Still scoped to `"leagues": "listed"` with an incomplete `Prestige Rebirth` league (`modules.json` is behind Standard); newer server character keys (`inventory.weaponSet`, Set 2 skill-bar flags, `Game.EnergyBlade`, `Game.AnimatedGuardianEquipment`, `Game.SpectreBank`, `passives.free_reset`, Mercenaries) are not handled on reset; Atlas jewels trigger the row-23 bank refusal; and the 5 test files under `mods/prestige/tests/` have no runnable `.csproj`.
+- **Limits in 0.3.4:** Still scoped to `"leagues": "listed"` with an incomplete `Prestige Rebirth` league (`modules.json` is behind Standard); newer server character keys (`inventory.weaponSet`, Set 2 skill-bar flags, `Game.EnergyBlade`, `Game.AnimatedGuardianEquipment`, `Game.SpectreBank`, `passives.free_reset`, Mercenaries) are not handled on reset; Atlas jewels trigger the row-23 bank refusal; and the 5 test files under `mods/prestige/tests/` have no runnable `.csproj`.
 
 ## Confirmed design pillars
 
@@ -32,7 +32,7 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 
 | # | Milestone | Acceptance check | Depends on |
 |---|---|---|---|
-| 1 | [League-anywhere foundation & test harness](#milestone-1-in-detail) · **In progress** | Install in Standard or Allflame with no league setup, run `dotnet test` cleanly across the test suite, and retire a modern character cleanly with zero leaked weapon-set/skill/summon state, Atlas jewels kept, and hired mercenaries parked in reserve. | `0.3.4` |
+| 1 | [League-anywhere foundation & test harness](#milestone-1-in-detail) · **Verified locally** | Install in Standard or Allflame with no league setup, run `dotnet test` cleanly across the test suite, and retire a modern character cleanly with zero leaked weapon-set/skill/summon state, Atlas jewels kept, and hired mercenaries parked in reserve. | `0.3.4` |
 | 2 | [In-game NPCs & Chronicler UI](#milestone-2-in-detail) | Talk to NPCs on the Twilight Strand, Lioneye's Watch, and Karui Shores to open a real LECE window showing rank, eligibility, reward choices, confirmation, and a browsable Book of Lives. Stock client keeps `/prestige` chat fallback. | 1 |
 
 ### Challenges & meta-progression
@@ -51,13 +51,17 @@ Each row defines a player-verifiable outcome and its main prerequisites. Later p
 
 ## Milestone 1 in detail
 
-**Make Prestige clean, self-tested, and playable in any league before building new systems on top.**
+**Verified locally on 2027-01-02 UTC.** Both release builds finished with zero warnings or errors. The archive contains the two DLLs, manifest, settings and icon. The client targets LECE SDK 1.6.0.
+
+- In Standard on LocalExile 0.10.0-beta, a disposable Witch retired from level 82 to level 1 twice, first in Predictive and then in Lockstep. Both the character panel and Book of Lives advanced from rank 1 to rank 2. Each life earned +5 maximum life. The test used commands to set level and Kitava completion on game build 3.29.3d with LECE 1.9.0.
+- The same packaged server DLL passed eight tests on each of the six declared betas before 0.10.0 and all nine on 0.10.0. Only the latter has the Atlas socket lookup. Stock game data has no Atlas sockets, so the test adds one to an isolated passive tree and checks both jewel types. Mercenary parking and the per-life reset are covered by automated tests.
+- To run the suite with .NET 10, place a LocalExile 0.10.0-beta checkout named `LocalExile` beside this repository and run `dotnet test tests/prestige/Prestige.Tests.csproj -c Release` from this repository. For a different server path, append `-p:LocalExileRoot="path/to/LocalExile"`.
 
 1. **Switch to `"leagues": "all"`, rename display name to `Exiled Ascension`, and remove `Leagues/Prestige Rebirth/`.**
    - Keep `id: "prestige"` for seamless Waypoint upgrades and existing `prestige.history.v1` saves; set display `name` to `"Exiled Ascension"`, `version` to `"0.4.0"`, and `"leagues": "all"`.
    - Remove the incomplete `Leagues/Prestige Rebirth/` folder and document clearly in `README.md` that players upgrading from `0.3.4` with characters in `Prestige Rebirth` should migrate or finish them first (removing a league folder leaves characters in that league unenterable until migrated).
 2. **Fix character-reset drift against current LocalExile.**
-   - Clear newer per-life `ModuleData` keys in `NewLife()`: `inventory.weaponSet`, `Game.SkillBar.Unassigned.Set2`, `Game.SkillBar.AttackInPlace.Set2`, `Game.SkillBar.Mask52.Set2`, `Game.EnergyBlade`, `Game.AnimatedGuardianEquipment`, `Game.SpectreBank`, and `passives.free_reset`.
+   - Clear newer per-life `ModuleData` keys in `NewLife()`: `inventory.weaponSet`, `Game.SkillBar.Unassigned.Set2`, `Game.SkillBar.AttackInPlace.Set2`, `Game.SkillBar.Mask52.Set2`, `Game.EnergyBlade`, `Game.AnimatedGuardianEquipment`, `Game.SpectreBank`, `passives.free_reset`, and `passives.recovery.v1`.
    - **Atlas jewels (row 23):** Exclude Atlas jewel slots (`IsAtlasJewelSlot`) from the retirement refusal and preserve them across reset so Atlas progression carries forward intact.
    - **Mercenaries (parked in M1):** Leave permanent hired mercenaries (slots `0..2`, inventory rows `95..97`) and their equipped gear safely in reserve. On retirement, un-invite any active follower (`InvitedKey = null`, `InvitedBeforeTemporary = null`) and drop any temporary slot-3 recruit (`Slots["3"]` + row `107`). LocalExile's built-in `mercenaryLevel <= playerLevel + 20` rule keeps over-leveled mercenaries out of combat until the character catches up.
 3. **Wire up automated tests and fix hot-path nits.**

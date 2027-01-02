@@ -1,21 +1,17 @@
 using GameServer.Core;
 using GameServer.Core.Accounts;
 using GameServer.Storage;
+using GameServer.Gateway.Tests;
 using AccountCharacter = GameServer.Core.Accounts.Character;
 
 public static class RetirementTests
 {
     public static void Run()
     {
-        if (!File.Exists("data/client.db") || !Directory.Exists("sql/updates/characters"))
-            throw new InvalidOperationException("Run the prestige tests with the bootstrapped LocalExile server as the working directory.");
-        string scratch = Path.Combine(Path.GetTempPath(), "prestige-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(scratch);
-        string database = Path.Combine(scratch, "characters.db");
+        string database = Path.Combine(Path.GetDirectoryName(TestEnvironment.ScratchSaves)!, "retirement.db");
         Saves.Open(database);
         try
         {
-            WorldLoader.Load();
             var settings = new PrestigeSettings();
             var accounts = new SqliteAccountStore(Saves.Db);
             var now = DateTimeOffset.UtcNow;
@@ -43,6 +39,11 @@ public static class RetirementTests
                 Inventories = new(save.Inventories) { [PlayerInventories.Cursor] = [new(7, 0, 0, valuable)] }
             });
             Check(PrestigeRetirement.Check(player, settings, 0, PrestigeReward.Gold) is not null, "unbanked cursor blocks");
+            CharacterSaves.Write(record.Name, save with
+            {
+                Inventories = new(save.Inventories) { [PlayerInventories.PassiveJewels] = [new(2, 0, 0, valuable)] }
+            });
+            Check(PrestigeRetirement.InventoryRefusal(player, false)?.Contains("inventory 23") == true, "character socket blocks");
             CharacterSaves.Write(record.Name, save with { StartWeapon = valuable });
             Check(PrestigeRetirement.InventoryRefusal(player) is not null, "unclaimed nonstandard beach item is protected");
             CharacterSaves.Write(record.Name, save);
@@ -90,14 +91,11 @@ public static class RetirementTests
             Check(PrestigeRetirement.History(record.Name).Rank == 1 &&
                 PrestigeRetirement.Apply(player, settings, 0, PrestigeReward.Gold) is not null &&
                 Game.PersonalStashOf(player).Gold == 760 + settings.BaseGold, "the same confirmation cannot pay twice");
-            BonusTests.Run(scratch, player, settings);
         }
         finally
         {
             Saves.FailWrite = null;
-            Saves.Db.Dispose();
-            foreach (string file in Directory.GetFiles(scratch)) File.Delete(file);
-            Directory.Delete(scratch);
+            TestEnvironment.ReleaseSaves(database);
         }
     }
 

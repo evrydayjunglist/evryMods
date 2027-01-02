@@ -1,9 +1,9 @@
 {
   "id": "prestige",
-  "name": "Prestige",
-  "description": "Retire your exile with Navali, earn a permanent bonus or gold, and begin another life with your waypoints and Book of Lives.",
+  "name": "Exiled Ascension",
+  "description": "Retire with Navali in any league to earn a permanent bonus or gold. Start again at level 1 with your Atlas, waypoints and Book of Lives.",
   "author": "evrydayjunglist",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "compatibleClientVersions": [
     "0.7.1-beta",
     "0.7.2-beta",
@@ -16,7 +16,7 @@
   "depends": [
     "Game"
   ],
-  "leagues": "listed",
+  "leagues": "all",
   "nativeClient": {
     "required": false,
     "sdkVersionRange": ">=1.6.0 <2.0.0",

@@ -1,22 +1,22 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Accounts;
 
 public static class BonusTests
 {
-    public static void Run(string scratch, Player previous, PrestigeSettings settings)
+    public static void Run()
     {
         const string owner = "test-prestige-bonuses";
         var league = new LeagueRuntime(new("prestige-test", "Standard", false, false), new HashSet<string> { owner });
-        var player = new Player(previous.Layout, 2, 2) { PlayerLife = 25, LeagueModule = league };
-        player.Character.Id = previous.Character.Id;
-        player.Character.Name = previous.Character.Name;
-        player.Character.League = previous.Character.League;
-        player.Character.Account = previous.Character.Account;
-        player.Character.ClassRow = previous.Character.ClassRow;
+        var settings = new PrestigeSettings();
+        var player = new Player(new(1, "1_1_1", 100, 100, 10, 10, null, []), 2, 2) { PlayerLife = 25, LeagueModule = league };
+        player.Character.Id = Guid.NewGuid();
+        player.Character.Name = "BonusTestWitch";
+        player.Character.League = "Standard";
+        player.Character.Account = Guid.NewGuid().ToString();
+        player.Character.ClassRow = Program.Skills.RowOfClass((int)CharacterClass.Witch);
         var originalLogic = global::Program.GameLogicOrNull;
-        GameData.Open(Path.Combine(scratch, "world.db"));
         try
         {
-            GameServer.Modules.Game.GameModule.LoadData();
             global::Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
             var history = PrestigeRetirement.History(player.Character.Name!);
             foreach (var reward in new[] { PrestigeReward.Life, PrestigeReward.Mana, PrestigeReward.MovementSpeed })
@@ -26,6 +26,10 @@ public static class BonusTests
             Check(items.EquipmentSnapshot().Count == 0, "new life starts without worn gear");
             var naked = Game.PoolsFor(player, 1);
             PrestigeBonuses.Register(owner);
+            var sources = new Dictionary<uint, int> { [Stat.BaseMaximumLife] = 15, [Stat.BaseMaximumMana] = int.MaxValue };
+            Assert.Same(sources, GameEvents.WithPlayerStatSources(player, sources));
+            Assert.Equal(15 + settings.LifePerPick, sources[Stat.BaseMaximumLife]);
+            Assert.Equal(int.MaxValue, sources[Stat.BaseMaximumMana]);
             AssertBonuses(naked, Game.PoolsFor(player, 1));
             var equipment = Game.EquipmentForStats(player);
             var conditions = Game.EquipmentConditionValues(equipment, global::Program.Items);
@@ -45,7 +49,6 @@ public static class BonusTests
         {
             GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
             global::Program.SetGameLogic(originalLogic!);
-            GameData.Close();
         }
 
         void AssertBonuses(CharacterStats.Pools before, CharacterStats.Pools after) =>
