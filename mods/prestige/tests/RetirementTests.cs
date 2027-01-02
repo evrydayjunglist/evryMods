@@ -53,13 +53,13 @@ public static class RetirementTests
             Check(!PrestigeRetirement.HasEarnedKitava(replay) &&
                 PrestigeRetirement.HasEarnedKitava(replay with { QuestFlags = [Quests.EndGameAvailable] }) &&
                 replay.ModuleData!.ContainsKey("skip-campaign:applied"), "a later genuine kill qualifies while the one-time skip stays consumed");
+            Check(PrestigeRetirement.Check(player, settings, 0, PrestigeReward.Gold) is null, "preview allowed");
             // A character that died in Hardcore keeps its death record after moving to the parent league.
             accounts.UpdateCharacter(record with { HardcoreDeath = new("Hardcore", now, PermanentlyDead: false) });
             player.Character.HardcoreDeathRecorded = true;
             Check(PrestigeRetirement.Check(player, settings, 0, PrestigeReward.Gold) is not null, "a death in this session blocks");
             player.Character.HardcoreDeathRecorded = false;
             Check(PrestigeRetirement.Check(player, settings, 0, PrestigeReward.Gold) is null, "an earlier Hardcore death does not block");
-            Check(PrestigeRetirement.Check(player, settings, 0, PrestigeReward.Gold) is null, "preview allowed");
             stash.AddGold(uint.MaxValue);
             Check(PrestigeRetirement.Check(player, settings, 0, PrestigeReward.Gold) is not null, "gold overflow blocked");
             stash.AddGold(742L - uint.MaxValue);
